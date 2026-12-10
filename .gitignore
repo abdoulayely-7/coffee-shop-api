@@ -1,0 +1,19 @@
+# dependencies & build
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Prisma generated client
+src/generated/
+
+# env (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# logs & OS
+*.log
+.DS_Store
+.idea/
+.vscode/

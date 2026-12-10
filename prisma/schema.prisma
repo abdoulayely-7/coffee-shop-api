@@ -1,0 +1,124 @@
+// Modèle de données de l'API Coffee Shop.
+// Toute modification passe par une migration : npm run db:migrate -- --name <nom>
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           Int        @id @default(autoincrement())
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  name         String
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  likes        Like[]
+  cartItems    CartItem[]
+  orders       Order[]
+
+  @@map("users")
+}
+
+model Category {
+  id          Int       @id @default(autoincrement())
+  name        String    @unique
+  slug        String    @unique
+  description String?
+  products    Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id          Int         @id @default(autoincrement())
+  name        String
+  slug        String      @unique
+  description String
+  origin      String
+  // Intensité de 1 (doux) à 5 (très corsé)
+  intensity   Int
+  // Prix entier dans la plus petite unité de la devise (ex. FCFA) : jamais de float pour de l'argent
+  price       Int
+  imageUrl    String      @map("image_url")
+  stock       Int         @default(0)
+  // Unités vendues (incrémenté au paiement) : sert aux "meilleures ventes"
+  salesCount  Int         @default(0) @map("sales_count")
+  categoryId  Int         @map("category_id")
+  category    Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  likes       Like[]
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+
+  @@index([categoryId])
+  @@index([salesCount])
+  @@map("products")
+}
+
+model Like {
+  userId    Int      @map("user_id")
+  productId Int      @map("product_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([userId, productId])
+  @@index([productId])
+  @@map("likes")
+}
+
+model CartItem {
+  userId    Int      @map("user_id")
+  productId Int      @map("product_id")
+  quantity  Int
+  addedAt   DateTime @default(now()) @map("added_at") @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([userId, productId])
+  @@map("cart_items")
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+model Order {
+  id               Int         @id @default(autoincrement())
+  userId           Int         @map("user_id")
+  status           OrderStatus @default(PENDING)
+  // Total (même unité que price), figé à la création
+  total            Int
+  paymentReference String?     @unique @map("payment_reference")
+  paidAt           DateTime?   @map("paid_at") @db.Timestamptz(3)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items            OrderItem[]
+
+  @@index([userId, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id          Int     @id @default(autoincrement())
+  orderId     Int     @map("order_id")
+  productId   Int     @map("product_id")
+  // Nom et prix copiés au moment de la commande (historique fiable)
+  productName String  @map("product_name")
+  unitPrice   Int     @map("unit_price")
+  quantity    Int
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product     Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("order_items")
+}
