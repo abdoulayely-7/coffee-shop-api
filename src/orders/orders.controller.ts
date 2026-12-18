@@ -25,6 +25,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { AuthUser } from '../auth/jwt-payload.js';
 import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
+import { CreateOrderDto } from './dto/create-order.dto.js';
 import { OrderResponseDto } from './dto/order-response.dto.js';
 import { PayOrderDto } from './dto/pay-order.dto.js';
 import { OrdersService } from './orders.service.js';
@@ -39,16 +40,29 @@ export class OrdersController {
 
   @Post()
   @ApiOperation({
-    summary: 'Valider le panier : crée une commande PENDING et vide le panier',
+    summary: 'Valider le panier local : crée une commande PENDING',
+    description:
+      'Envoyer uniquement productId et quantity : les prix et le total sont ' +
+      'recalculés par le backend. Vider le panier local après un 201.',
   })
   @ApiCreatedResponse({ type: OrderResponseDto })
-  @ApiBadRequestResponse({ type: ErrorResponseDto, description: 'Panier vide' })
+  @ApiBadRequestResponse({
+    type: ErrorResponseDto,
+    description: 'Panier vide, quantité invalide ou produit en double',
+  })
+  @ApiNotFoundResponse({
+    type: ErrorResponseDto,
+    description: "Un produit du panier n'existe plus",
+  })
   @ApiConflictResponse({
     type: ErrorResponseDto,
     description: 'Stock insuffisant',
   })
-  checkout(@CurrentUser() user: AuthUser): Promise<OrderResponseDto> {
-    return this.orders.checkout(user.id);
+  checkout(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CreateOrderDto,
+  ): Promise<OrderResponseDto> {
+    return this.orders.checkout(user.id, dto);
   }
 
   @Get()

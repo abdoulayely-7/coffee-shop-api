@@ -11,46 +11,31 @@ import { ProductsRepository } from './products.repository.js';
 export class ProductsService {
   constructor(private readonly products: ProductsRepository) {}
 
-  async findAll(
-    query: ProductQueryDto,
-    userId?: number,
-  ): Promise<PaginatedProductsDto> {
-    const { items, total } = await this.products.search(
-      {
-        categorySlug: query.category,
-        search: query.search,
-        sort: query.sort,
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-      },
-      userId,
-    );
+  async findAll(query: ProductQueryDto): Promise<PaginatedProductsDto> {
+    const { items, total } = await this.products.search({
+      ids: query.ids,
+      categorySlug: query.category,
+      search: query.search,
+      sort: query.sort,
+      skip: (query.page - 1) * query.limit,
+      take: query.limit,
+    });
     return {
       data: items.map((product) => ProductResponseDto.fromEntity(product)),
       meta: PaginationMetaDto.of(query.page, query.limit, total),
     };
   }
 
-  async findBestSellers(
-    limit: number,
-    userId?: number,
-  ): Promise<ProductResponseDto[]> {
-    const products = await this.products.findBestSellers(limit, userId);
+  async findBestSellers(limit: number): Promise<ProductResponseDto[]> {
+    const products = await this.products.findBestSellers(limit);
     return products.map((product) => ProductResponseDto.fromEntity(product));
   }
 
-  async findOne(id: number, userId?: number): Promise<ProductResponseDto> {
-    const product = await this.products.findById(id, userId);
+  async findOne(id: number): Promise<ProductResponseDto> {
+    const product = await this.products.findById(id);
     if (!product) {
       throw new NotFoundException(`Produit ${id} introuvable`);
     }
     return ProductResponseDto.fromEntity(product);
-  }
-
-  /** Utilisé par les autres modules (likes, panier) pour valider un productId. */
-  async ensureExists(id: number): Promise<void> {
-    if (!(await this.products.exists(id))) {
-      throw new NotFoundException(`Produit ${id} introuvable`);
-    }
   }
 }

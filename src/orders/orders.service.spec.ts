@@ -4,37 +4,21 @@ import {
   HttpException,
   NotFoundException,
 } from '@nestjs/common';
-import type {
-  CartRepository,
-  CartItemWithProduct,
-} from '../cart/cart.repository.js';
 import { OrderStatus } from '../generated/prisma/enums.js';
 import { PaymentSimulator } from '../payments/payment-simulator.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import type { OrdersRepository, OrderWithItems } from './orders.repository.js';
+import type {
+  OrderableProduct,
+  OrdersRepository,
+  OrderWithItems,
+} from './orders.repository.js';
 import { OrdersService } from './orders.service.js';
 
 const USER_ID = 7;
 const tx = {} as never;
 
-function cartItem(
-  productId: number,
-  quantity: number,
-  price = 1000,
-): CartItemWithProduct {
-  return {
-    userId: USER_ID,
-    productId,
-    quantity,
-    addedAt: new Date(),
-    product: {
-      id: productId,
-      name: `Café ${productId}`,
-      price,
-      imageUrl: 'img',
-      stock: 10,
-    },
-  };
+function product(id: number, price = 1000): OrderableProduct {
+  return { id, name: `Café ${id}`, price };
 }
 
 function order(status: OrderStatus = OrderStatus.PENDING): OrderWithItems {
@@ -63,10 +47,6 @@ function order(status: OrderStatus = OrderStatus.PENDING): OrderWithItems {
 describe('OrdersService', () => {
   let prisma: { $transaction: ReturnType<typeof vi.fn> };
   let orders: Record<keyof OrdersRepository, ReturnType<typeof vi.fn>>;
-  let cart: Pick<
-    Record<keyof CartRepository, ReturnType<typeof vi.fn>>,
-    'findItems' | 'clear'
-  >;
   let service: OrdersService;
 
   beforeEach(() => {
@@ -78,6 +58,7 @@ describe('OrdersService', () => {
     };
     orders = {
       findAllForUser: vi.fn(),
+      findProducts: vi.fn(),
       findByIdForUser: vi.fn(),
       create: vi.fn(),
       reserveStock: vi.fn().mockResolvedValue(true),
@@ -86,48 +67,62 @@ describe('OrdersService', () => {
       markPaid: vi.fn().mockResolvedValue(true),
       markCancelled: vi.fn().mockResolvedValue(true),
     };
-    cart = { findItems: vi.fn(), clear: vi.fn() };
     service = new OrdersService(
       prisma as unknown as PrismaService,
       orders as unknown as OrdersRepository,
-      cart as unknown as CartRepository,
       new PaymentSimulator(),
     );
   });
 
   describe('checkout', () => {
-    it('refuse un panier vide', async () => {
-      cart.findItems.mockResolvedValue([]);
-      await expect(service.checkout(USER_ID)).rejects.toThrow(
-        BadRequestException,
-      );
+    const items = (...lines: [number, number][]) => ({
+      items: lines.map(([productId, quantity]) => ({ productId, quantity })),
+    });
+
+    it('refuse un produit présent deux fois', async () => {
+      await expect(
+        service.checkout(USER_ID, items([1, 1], [1, 2])),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("renvoie 404 si un produit du panier n'existe plus", async () => {
+      orders.findProducts.mockResolvedValue([product(1)]);
+      await expect(
+        service.checkout(USER_ID, items([1, 1], [99, 1])),
+      ).rejects.toThrow(new NotFoundException('Produit 99 introuvable'));
+      expect(orders.reserveStock).not.toHaveBeenCalled();
       expect(orders.create).not.toHaveBeenCalled();
     });
 
     it('refuse la commande si un produit manque de stock', async () => {
-      cart.findItems.mockResolvedValue([cartItem(1, 2), cartItem(2, 5)]);
+      orders.findProducts.mockResolvedValue([product(1), product(2)]);
       orders.reserveStock
         .mockResolvedValueOnce(true)
         .mockResolvedValueOnce(false);
 
-      await expect(service.checkout(USER_ID)).rejects.toThrow(
-        ConflictException,
+      await expect(
+        service.checkout(USER_ID, items([1, 2], [2, 5])),
+      ).rejects.toThrow(
+        new ConflictException('Stock insuffisant pour "Café 2"'),
       );
       expect(orders.create).not.toHaveBeenCalled();
-      expect(cart.clear).not.toHaveBeenCalled();
     });
 
-    it('crée la commande avec les prix du moment puis vide le panier', async () => {
-      cart.findItems.mockResolvedValue([
-        cartItem(1, 2, 1500),
-        cartItem(2, 1, 2500),
+    it('crée la commande avec les prix du catalogue, dans un ordre de réservation fixe', async () => {
+      orders.findProducts.mockResolvedValue([
+        product(2, 2500),
+        product(1, 1500),
       ]);
       orders.create.mockResolvedValue(order());
 
-      await service.checkout(USER_ID);
+      await service.checkout(USER_ID, items([2, 1], [1, 2]));
 
-      expect(orders.reserveStock).toHaveBeenCalledWith(1, 2, tx);
-      expect(orders.reserveStock).toHaveBeenCalledWith(2, 1, tx);
+      expect(orders.findProducts).toHaveBeenCalledWith([1, 2], tx);
+      expect(orders.reserveStock.mock.calls).toEqual([
+        [1, 2, tx],
+        [2, 1, tx],
+      ]);
       expect(orders.create).toHaveBeenCalledWith(
         USER_ID,
         [
@@ -136,7 +131,6 @@ describe('OrdersService', () => {
         ],
         tx,
       );
-      expect(cart.clear).toHaveBeenCalledWith(USER_ID, tx);
     });
   });
 

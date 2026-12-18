@@ -1,21 +1,10 @@
+import { Controller, Get, Param, ParseIntPipe, Query } from '@nestjs/common';
 import {
-  Controller,
-  Get,
-  Param,
-  ParseIntPipe,
-  Query,
-  UseGuards,
-} from '@nestjs/common';
-import {
-  ApiBearerAuth,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
-import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard.js';
-import type { AuthUser } from '../auth/jwt-payload.js';
 import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
 import { BestSellersQueryDto } from './dto/best-sellers-query.dto.js';
 import { ProductQueryDto } from './dto/product-query.dto.js';
@@ -26,8 +15,6 @@ import {
 import { ProductsService } from './products.service.js';
 
 @ApiTags('Produits')
-@ApiBearerAuth()
-@UseGuards(OptionalJwtAuthGuard)
 @Controller('products')
 export class ProductsController {
   constructor(private readonly products: ProductsService) {}
@@ -35,34 +22,29 @@ export class ProductsController {
   @Get()
   @ApiOperation({
     summary:
-      'Catalogue : filtre par catégorie, recherche, tri et pagination (token optionnel)',
+      'Catalogue : filtre par catégorie, recherche, ids, tri et pagination',
+    description:
+      'ids=3,7,12 recharge en un appel les produits likés ou du panier local.',
   })
   @ApiOkResponse({ type: PaginatedProductsDto })
-  findAll(
-    @Query() query: ProductQueryDto,
-    @CurrentUser() user?: AuthUser,
-  ): Promise<PaginatedProductsDto> {
-    return this.products.findAll(query, user?.id);
+  findAll(@Query() query: ProductQueryDto): Promise<PaginatedProductsDto> {
+    return this.products.findAll(query);
   }
 
   @Get('best-sellers')
-  @ApiOperation({ summary: 'Meilleures ventes (token optionnel)' })
+  @ApiOperation({ summary: 'Meilleures ventes' })
   @ApiOkResponse({ type: [ProductResponseDto] })
   findBestSellers(
     @Query() query: BestSellersQueryDto,
-    @CurrentUser() user?: AuthUser,
   ): Promise<ProductResponseDto[]> {
-    return this.products.findBestSellers(query.limit, user?.id);
+    return this.products.findBestSellers(query.limit);
   }
 
   @Get(':id')
-  @ApiOperation({ summary: "Détail d'un produit (token optionnel)" })
+  @ApiOperation({ summary: "Détail d'un produit" })
   @ApiOkResponse({ type: ProductResponseDto })
   @ApiNotFoundResponse({ type: ErrorResponseDto })
-  findOne(
-    @Param('id', ParseIntPipe) id: number,
-    @CurrentUser() user?: AuthUser,
-  ): Promise<ProductResponseDto> {
-    return this.products.findOne(id, user?.id);
+  findOne(@Param('id', ParseIntPipe) id: number): Promise<ProductResponseDto> {
+    return this.products.findOne(id);
   }
 }

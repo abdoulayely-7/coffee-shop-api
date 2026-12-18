@@ -19,8 +19,6 @@ model User {
   id        Int        @id @default(autoincrement())
   msisdn    String     @unique
   createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  likes     Like[]
-  cartItems CartItem[]
   orders    Order[]
 
   @@map("users")
@@ -53,8 +51,6 @@ model Product {
   categoryId  Int         @map("category_id")
   category    Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  likes       Like[]
-  cartItems   CartItem[]
   orderItems  OrderItem[]
 
   @@index([categoryId])
@@ -62,29 +58,7 @@ model Product {
   @@map("products")
 }
 
-model Like {
-  userId    Int      @map("user_id")
-  productId Int      @map("product_id")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  @@id([userId, productId])
-  @@index([productId])
-  @@map("likes")
-}
-
-model CartItem {
-  userId    Int      @map("user_id")
-  productId Int      @map("product_id")
-  quantity  Int
-  addedAt   DateTime @default(now()) @map("added_at") @db.Timestamptz(3)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-
-  @@id([userId, productId])
-  @@map("cart_items")
-}
 
 enum OrderStatus {
   PENDING

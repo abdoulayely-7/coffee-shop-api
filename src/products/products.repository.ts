@@ -8,6 +8,7 @@ import {
 } from './product.include.js';
 
 export interface ProductSearchCriteria {
+  ids?: number[];
   categorySlug?: string;
   search?: string;
   sort: ProductSort;
@@ -29,13 +30,12 @@ export class ProductsRepository {
 
   async search(
     criteria: ProductSearchCriteria,
-    userId?: number,
   ): Promise<{ items: ProductWithRelations[]; total: number }> {
     const where = this.buildWhere(criteria);
     const [items, total] = await this.prisma.$transaction([
       this.prisma.product.findMany({
         where,
-        include: productInclude(userId),
+        include: productInclude,
         orderBy: ORDER_BY[criteria.sort],
         skip: criteria.skip,
         take: criteria.take,
@@ -45,34 +45,29 @@ export class ProductsRepository {
     return { items, total };
   }
 
-  findBestSellers(
-    limit: number,
-    userId?: number,
-  ): Promise<ProductWithRelations[]> {
+  findBestSellers(limit: number): Promise<ProductWithRelations[]> {
     return this.prisma.product.findMany({
       where: { salesCount: { gt: 0 } },
-      include: productInclude(userId),
+      include: productInclude,
       orderBy: ORDER_BY[ProductSort.POPULAR],
       take: limit,
     });
   }
 
-  findById(id: number, userId?: number): Promise<ProductWithRelations | null> {
+  findById(id: number): Promise<ProductWithRelations | null> {
     return this.prisma.product.findUnique({
       where: { id },
-      include: productInclude(userId),
+      include: productInclude,
     });
-  }
-
-  async exists(id: number): Promise<boolean> {
-    const count = await this.prisma.product.count({ where: { id } });
-    return count > 0;
   }
 
   private buildWhere(
     criteria: ProductSearchCriteria,
   ): Prisma.ProductWhereInput {
     const where: Prisma.ProductWhereInput = {};
+    if (criteria.ids) {
+      where.id = { in: criteria.ids };
+    }
     if (criteria.categorySlug) {
       where.category = { slug: criteria.categorySlug };
     }

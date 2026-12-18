@@ -94,25 +94,17 @@ Dans Swagger : appeler `POST /api/auth`, puis bouton **Authorize** et coller le 
 
 ## 📚 Endpoints
 
-🔓 public · 🔐 token obligatoire · 🔓➕ public, mais enrichi si un token est envoyé (`likedByMe`)
+🔓 public · 🔐 `session_token` obligatoire
 
 | Méthode | Route | Accès | Rôle |
 |---|---|---|---|
 | POST | `/api/auth` | 🔓 | Ouvrir une session (code nativeLogin de la mini app) |
 | GET | `/api/auth/me` | 🔐 | Utilisateur courant |
 | GET | `/api/categories` | 🔓 | Types de cafés (+ nombre de produits) |
-| GET | `/api/products` | 🔓➕ | Catalogue : `category`, `search`, `sort`, `page`, `limit` |
-| GET | `/api/products/best-sellers` | 🔓➕ | Meilleures ventes (`limit`, 6 par défaut) |
-| GET | `/api/products/:id` | 🔓➕ | Détail d'un produit |
-| POST | `/api/products/:id/like` | 🔐 | Liker (idempotent) |
-| DELETE | `/api/products/:id/like` | 🔐 | Retirer son like |
-| GET | `/api/me/likes` | 🔐 | Page « Mes likes » |
-| GET | `/api/cart` | 🔐 | Voir le panier |
-| POST | `/api/cart/items` | 🔐 | Ajouter `{ productId, quantity? }` (s'additionne) |
-| PATCH | `/api/cart/items/:productId` | 🔐 | Changer la quantité `{ quantity }` |
-| DELETE | `/api/cart/items/:productId` | 🔐 | Retirer une ligne |
-| DELETE | `/api/cart` | 🔐 | Vider le panier |
-| POST | `/api/orders` | 🔐 | **Valider le panier** → commande `PENDING` |
+| GET | `/api/products` | 🔓 | Catalogue : `category`, `search`, `ids`, `sort`, `page`, `limit` |
+| GET | `/api/products/best-sellers` | 🔓 | Meilleures ventes (`limit`, 6 par défaut) |
+| GET | `/api/products/:id` | 🔓 | Détail d'un produit |
+| POST | `/api/orders` | 🔐 | **Valider le panier local** `{ items: [{ productId, quantity }] }` → commande `PENDING` |
 | GET | `/api/orders` | 🔐 | Historique des commandes |
 | GET | `/api/orders/:id` | 🔐 | Détail d'une commande |
 | POST | `/api/orders/:id/pay` | 🔐 | **Paiement simulé** → `PAID` |
@@ -125,15 +117,36 @@ Dans Swagger : appeler `POST /api/auth`, puis bouton **Authorize** et coller le 
 GET /api/products?category=cafe-touba
 GET /api/products?search=éthiopie&sort=price_asc
 GET /api/products?sort=popular&page=2&limit=6
+GET /api/products?ids=3,7,12&limit=50      # produits likés ou du panier local
 ```
 
 `sort` : `newest` (défaut), `price_asc`, `price_desc`, `popular`.
 Réponse paginée : `{ "data": [...], "meta": { "page", "limit", "total", "totalPages" } }`.
 
-### Panier et commande
+### ❤️ Likes et 🛒 panier : stockés dans la mini app
 
-- Toute modification du panier **renvoie le panier complet** (`items`, `itemsCount`, `total`) : pas besoin de le recharger.
-- `POST /api/orders` réserve le stock et vide le panier. Si un produit manque de stock, **rien n'est modifié** (409).
+Le panier et les likes ne sont **pas** enregistrés sur le serveur : la mini app les garde dans
+son stockage local (`wx.setStorageSync`). Ajouter, retirer ou liker ne coûte donc aucun appel API.
+
+- **Stocker uniquement des identifiants** : `likes = [3, 7]`, `cart = [{ productId: 3, quantity: 2 }]`.
+  Pas de prix : ils peuvent changer.
+- **Afficher** la page « Mes likes » ou le panier : un seul appel `GET /api/products?ids=3,7&limit=50`
+  pour obtenir les infos à jour (prix, stock, image). Un produit absent de la réponse n'existe plus :
+  le retirer du stockage local.
+
+### Commande
+
+```json
+POST /api/orders
+{ "items": [{ "productId": 3, "quantity": 2 }, { "productId": 7, "quantity": 1 }] }
+```
+
+- Le backend **ne fait pas confiance au panier local** : il relit les produits, recalcule les prix et le total,
+  et réserve le stock. Le montant qui fait foi est celui de la réponse.
+- **Tout ou rien** : si un produit manque de stock (**409**) ou n'existe plus (**404**), rien n'est modifié.
+  Le message indique le produit en cause pour mettre à jour le panier.
+- **400** : panier vide, quantité hors de 1 à 99, produit en double, ou champ inconnu (ex. `price`).
+- Après un **201**, vider le panier local.
 - Les **meilleures ventes** (`salesCount`) ne sont comptées qu'au **paiement**.
 - Annuler une commande `PENDING` remet les produits en stock.
 
@@ -168,7 +181,7 @@ Toutes les erreurs ont la même forme, à gérer une seule fois côté front :
 
 | Code | `error` | Cas typiques |
 |---|---|---|
-| 400 | `BAD_REQUEST` | Validation (`details`), panier vide |
+| 400 | `BAD_REQUEST` | Validation (`details`), panier vide, produit en double |
 | 401 | `UNAUTHORIZED` | Token absent/invalide/expiré, client ou code de connexion refusé |
 | 402 | `PAYMENT_DECLINED` | Paiement refusé |
 | 404 | `NOT_FOUND` | Produit / commande introuvable |
@@ -248,8 +261,6 @@ src/
 ├── users/        accès aux utilisateurs
 ├── categories/   types de cafés
 ├── products/     catalogue, recherche, meilleures ventes
-├── likes/        likes et page « mes likes »
-├── cart/         panier
 ├── orders/       commandes, paiement, annulation
 ├── payments/     simulateur de paiement
 ├── prisma/       client Prisma unique

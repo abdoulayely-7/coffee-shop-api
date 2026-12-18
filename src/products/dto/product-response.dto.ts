@@ -49,15 +49,6 @@ export class ProductResponseDto {
   @ApiProperty({ example: 120, description: 'Unités vendues' })
   salesCount: number;
 
-  @ApiProperty({ example: 14 })
-  likesCount: number;
-
-  @ApiProperty({
-    example: false,
-    description: "Toujours false si aucun token n'est envoyé",
-  })
-  likedByMe: boolean;
-
   @ApiProperty({ type: ProductCategoryDto })
   category: ProductCategoryDto;
 
@@ -74,8 +65,6 @@ export class ProductResponseDto {
       stock: product.stock,
       inStock: product.stock > 0,
       salesCount: product.salesCount,
-      likesCount: product._count.likes,
-      likedByMe: product.likes.length > 0,
       category: product.category,
     };
   }

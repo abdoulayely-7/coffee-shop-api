@@ -6,10 +6,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { CartRepository } from '../cart/cart.repository.js';
 import { OrderStatus } from '../generated/prisma/enums.js';
 import { PaymentSimulator } from '../payments/payment-simulator.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import type { CreateOrderDto } from './dto/create-order.dto.js';
 import { OrderResponseDto } from './dto/order-response.dto.js';
 import type { PayOrderDto } from './dto/pay-order.dto.js';
 import { type OrderWithItems, OrdersRepository } from './orders.repository.js';
@@ -22,46 +22,56 @@ export class OrdersService {
     // Utilisé uniquement pour ouvrir des transactions ; les requêtes restent dans les repositories.
     private readonly prisma: PrismaService,
     private readonly orders: OrdersRepository,
-    private readonly cart: CartRepository,
     private readonly payments: PaymentSimulator,
   ) {}
 
   /**
-   * Valide le panier : réserve le stock, crée la commande (PENDING) et vide le panier.
-   * Tout ou rien : si un produit manque de stock, rien n'est modifié.
+   * Valide le panier local de la mini app : vérifie les produits, réserve le stock
+   * et crée la commande (PENDING) avec les prix du catalogue.
+   * Tout ou rien : si un produit manque ou n'a plus assez de stock, rien n'est modifié.
    */
-  async checkout(userId: number): Promise<OrderResponseDto> {
-    const order = await this.prisma.$transaction(async (tx) => {
-      const items = await this.cart.findItems(userId, tx);
-      if (items.length === 0) {
-        throw new BadRequestException('Le panier est vide');
-      }
+  async checkout(
+    userId: number,
+    dto: CreateOrderDto,
+  ): Promise<OrderResponseDto> {
+    // Ordre fixe des réservations : évite les interblocages entre commandes concurrentes.
+    const items = [...dto.items].sort((a, b) => a.productId - b.productId);
+    const ids = items.map((item) => item.productId);
+    if (new Set(ids).size !== ids.length) {
+      throw new BadRequestException(
+        'Un même produit apparaît plusieurs fois : regroupez les quantités',
+      );
+    }
 
-      for (const item of items) {
-        const reserved = await this.orders.reserveStock(
-          item.productId,
-          item.quantity,
-          tx,
-        );
-        if (!reserved) {
+    const order = await this.prisma.$transaction(async (tx) => {
+      const products = new Map(
+        (await this.orders.findProducts(ids, tx)).map((p) => [p.id, p]),
+      );
+
+      const lines = items.map((item) => {
+        const product = products.get(item.productId);
+        if (!product) {
+          throw new NotFoundException(`Produit ${item.productId} introuvable`);
+        }
+        return {
+          productId: product.id,
+          productName: product.name,
+          unitPrice: product.price,
+          quantity: item.quantity,
+        };
+      });
+
+      for (const line of lines) {
+        if (
+          !(await this.orders.reserveStock(line.productId, line.quantity, tx))
+        ) {
           throw new ConflictException(
-            `Stock insuffisant pour "${item.product.name}"`,
+            `Stock insuffisant pour "${line.productName}"`,
           );
         }
       }
 
-      const created = await this.orders.create(
-        userId,
-        items.map((item) => ({
-          productId: item.productId,
-          productName: item.product.name,
-          unitPrice: item.product.price,
-          quantity: item.quantity,
-        })),
-        tx,
-      );
-      await this.cart.clear(userId, tx);
-      return created;
+      return this.orders.create(userId, lines, tx);
     });
 
     return OrderResponseDto.fromEntity(order);

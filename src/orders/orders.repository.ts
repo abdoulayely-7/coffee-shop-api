@@ -14,6 +14,13 @@ export type OrderWithItems = Prisma.OrderGetPayload<{
   include: typeof orderInclude;
 }>;
 
+/** Données du catalogue utiles pour figer une ligne de commande. */
+export interface OrderableProduct {
+  id: number;
+  name: string;
+  price: number;
+}
+
 export interface NewOrderLine {
   productId: number;
   productName: string;
@@ -40,6 +47,13 @@ export class OrdersRepository {
     db: DbClient = this.prisma,
   ): Promise<OrderWithItems | null> {
     return db.order.findFirst({ where: { id, userId }, include: orderInclude });
+  }
+
+  findProducts(ids: number[], db: DbClient): Promise<OrderableProduct[]> {
+    return db.product.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true, price: true },
+    });
   }
 
   create(

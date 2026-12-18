@@ -45,7 +45,7 @@ describe('Coffee Shop API (e2e)', () => {
 
   beforeEach(async () => {
     await prisma.$executeRawUnsafe(
-      'TRUNCATE order_items, orders, cart_items, likes, products, categories, users RESTART IDENTITY CASCADE',
+      'TRUNCATE order_items, orders, products, categories, users RESTART IDENTITY CASCADE',
     );
     const arabica = await prisma.category.create({
       data: { name: 'Arabica', slug: 'arabica' },
@@ -176,9 +176,9 @@ describe('Coffee Shop API (e2e)', () => {
     });
 
     it('protège les routes privées (401)', async () => {
-      await api().get('/api/cart').expect(401);
+      await api().get('/api/orders').expect(401);
       await api()
-        .get('/api/cart')
+        .get('/api/orders')
         .set('Authorization', 'Bearer faux-token')
         .expect(401);
     });
@@ -231,70 +231,46 @@ describe('Coffee Shop API (e2e)', () => {
     });
   });
 
-  describe('Likes', () => {
-    it('like (idempotent), affiche likedByMe et la page des likes, puis retire le like', async () => {
-      const token = await login();
+  describe('Likes et panier locaux', () => {
+    it('recharge des produits précis avec ids (sans token)', async () => {
+      const res = await api()
+        .get(`/api/products?ids=${productId},${outOfStockId},9999`)
+        .expect(200);
+      expect(res.body.data.map((p: { id: number }) => p.id)).toEqual(
+        expect.arrayContaining([productId, outOfStockId]),
+      );
+      expect(res.body.meta.total).toBe(2);
+      expect(res.body.data[0]).not.toHaveProperty('likedByMe');
 
+      await api().get('/api/products?ids=3,abc').expect(400);
+    });
+
+    it("n'expose plus de routes panier ni likes côté serveur", async () => {
+      const token = await login();
+      await api().get('/api/cart').set('Authorization', token).expect(404);
+      await api().get('/api/me/likes').set('Authorization', token).expect(404);
       await api()
         .post(`/api/products/${productId}/like`)
         .set('Authorization', token)
-        .expect(200);
-      const like = await api()
-        .post(`/api/products/${productId}/like`)
-        .set('Authorization', token)
-        .expect(200);
-      expect(like.body).toEqual({ productId, liked: true, likesCount: 1 });
-
-      const detail = await api()
-        .get(`/api/products/${productId}`)
-        .set('Authorization', token)
-        .expect(200);
-      expect(detail.body).toMatchObject({ likesCount: 1, likedByMe: true });
-
-      const anonymous = await api()
-        .get(`/api/products/${productId}`)
-        .expect(200);
-      expect(anonymous.body.likedByMe).toBe(false);
-
-      const mine = await api()
-        .get('/api/me/likes')
-        .set('Authorization', token)
-        .expect(200);
-      expect(mine.body.map((p: { id: number }) => p.id)).toEqual([productId]);
-
-      const unlike = await api()
-        .delete(`/api/products/${productId}/like`)
-        .set('Authorization', token)
-        .expect(200);
-      expect(unlike.body).toEqual({ productId, liked: false, likesCount: 0 });
+        .expect(404);
     });
   });
 
-  describe('Panier → commande → paiement', () => {
+  describe('Commande → paiement', () => {
     it('parcours complet avec paiement refusé puis accepté', async () => {
       const token = await login();
 
-      await api()
-        .post('/api/cart/items')
-        .set('Authorization', token)
-        .send({ productId, quantity: 2 })
-        .expect(201);
-      const cart = await api()
-        .patch(`/api/cart/items/${productId}`)
-        .set('Authorization', token)
-        .send({ quantity: 3 })
-        .expect(200);
-      expect(cart.body).toMatchObject({ itemsCount: 3, total: 7500 });
-
+      // Panier local de la mini app : aucun prix envoyé, le backend le recalcule
       const order = await api()
         .post('/api/orders')
         .set('Authorization', token)
+        .send({ items: [{ productId, quantity: 3 }] })
         .expect(201);
       expect(order.body).toMatchObject({ status: 'PENDING', total: 7500 });
-      await api()
-        .get('/api/cart')
-        .set('Authorization', token)
-        .expect(({ body }) => expect(body.items).toHaveLength(0));
+      expect(order.body.items[0]).toMatchObject({
+        unitPrice: 2500,
+        quantity: 3,
+      });
 
       const declined = await api()
         .post(`/api/orders/${order.body.id}/pay`)
@@ -327,14 +303,10 @@ describe('Coffee Shop API (e2e)', () => {
 
     it('annule une commande en attente et remet le stock', async () => {
       const token = await login();
-      await api()
-        .post('/api/cart/items')
-        .set('Authorization', token)
-        .send({ productId, quantity: 4 })
-        .expect(201);
       const order = await api()
         .post('/api/orders')
         .set('Authorization', token)
+        .send({ items: [{ productId, quantity: 4 }] })
         .expect(201);
 
       const cancelled = await api()
@@ -349,27 +321,43 @@ describe('Coffee Shop API (e2e)', () => {
       expect(product).toMatchObject({ stock: 5, salesCount: 10 });
     });
 
-    it('refuse un produit en rupture (409) et un panier vide (400)', async () => {
+    it('refuse rupture (409), produit inconnu (404), panier vide ou invalide (400) sans rien modifier', async () => {
       const token = await login();
-      await api()
-        .post('/api/cart/items')
-        .set('Authorization', token)
-        .send({ productId: outOfStockId })
-        .expect(409);
-      await api().post('/api/orders').set('Authorization', token).expect(400);
+      const order = (items: unknown) =>
+        api().post('/api/orders').set('Authorization', token).send({ items });
+
+      const conflict = await order([
+        { productId, quantity: 2 },
+        { productId: outOfStockId, quantity: 1 },
+      ]).expect(409);
+      expect(conflict.body.message).toBe(
+        'Stock insuffisant pour "Robusta épuisé"',
+      );
+
+      await order([{ productId: 9999, quantity: 1 }]).expect(404);
+      await order([]).expect(400);
+      await order([{ productId, quantity: 0 }]).expect(400);
+      await order([
+        { productId, quantity: 1 },
+        { productId, quantity: 1 },
+      ]).expect(400);
+      await order([{ productId, quantity: 1, price: 1 }]).expect(400);
+
+      // Tout ou rien : la première ligne n'a pas consommé de stock
+      const product = await prisma.product.findUniqueOrThrow({
+        where: { id: productId },
+      });
+      expect(product.stock).toBe(5);
+      expect(await prisma.order.count()).toBe(0);
     });
 
     it("ne donne pas accès aux commandes d'un autre utilisateur (404)", async () => {
       const awa = await login('770000001');
       const moussa = await login('770000002');
-      await api()
-        .post('/api/cart/items')
-        .set('Authorization', awa)
-        .send({ productId })
-        .expect(201);
       const order = await api()
         .post('/api/orders')
         .set('Authorization', awa)
+        .send({ items: [{ productId, quantity: 1 }] })
         .expect(201);
 
       await api()

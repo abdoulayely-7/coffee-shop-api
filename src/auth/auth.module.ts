@@ -5,7 +5,6 @@ import { UsersModule } from '../users/users.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
-import { OptionalJwtAuthGuard } from './guards/optional-jwt-auth.guard.js';
 import {
   LoginCodeVerifier,
   SimulatedLoginCodeVerifier,
@@ -30,10 +29,9 @@ import { TokenVerifier } from './token-verifier.service.js';
     AuthService,
     TokenVerifier,
     JwtAuthGuard,
-    OptionalJwtAuthGuard,
     // Remplacer par la vérification réelle TCMPP le moment venu.
     { provide: LoginCodeVerifier, useClass: SimulatedLoginCodeVerifier },
   ],
-  exports: [TokenVerifier, JwtAuthGuard, OptionalJwtAuthGuard],
+  exports: [TokenVerifier, JwtAuthGuard],
 })
 export class AuthModule {}
