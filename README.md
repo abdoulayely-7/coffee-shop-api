@@ -18,7 +18,7 @@ npm install
 cp .env.example .env          # puis remplacer JWT_SECRET et MINIAPP_CLIENT_SECRET
 docker compose up -d          # PostgreSQL sur le port 5433
 npm run db:deploy             # applique les migrations
-npm run db:seed               # 6 catégories, 20 cafés, 1 utilisateur démo
+npm run db:seed               # 8 catégories, 63 cafés, 1 utilisateur démo
 npm run start:dev
 ```
 
@@ -29,6 +29,27 @@ npm run start:dev
 | http://localhost:3000/docs/json | Spécification OpenAPI (JSON) |
 
 **Utilisateur démo** : MSISDN `770000000` (code simulé `TESTCODE-770000000`)
+
+### 🗂️ Données de démonstration
+
+Le seed crée **63 cafés** répartis en **8 catégories**, chacun avec sa photo :
+
+| Catégorie (`slug`) | Produits | Exemples |
+|---|---|---|
+| Arabica (`arabica`) | 14 | Moka d'Éthiopie, Kenya AA, Jamaïque Blue Mountain |
+| Robusta (`robusta`) | 7 | Robusta Vietnam, Robusta Cameroun |
+| Assemblages (`assemblage`) | 8 | Signature Maison, Assemblage Dakar |
+| Espresso (`espresso`) | 8 | Espresso Classico, Espresso Napoli |
+| Décaféiné (`decafeine`) | 5 | Décaféiné Colombie, Décaféiné Swiss Water |
+| Café Touba (`cafe-touba`) | 8 | Café Touba Traditionnel, Café Touba Gingembre |
+| Cafés gourmands (`gourmand`) | 7 | Café Vanille, Café Caramel, Café Bissap |
+| Cafés glacés (`glace`) | 6 | Cold Brew Original, Latte Glacé, Dalgona |
+
+De quoi tester tous les cas d'affichage :
+- **Pagination** : 63 produits, soit 6 pages avec la limite par défaut (12).
+- **Ruptures de stock** (`stock: 0`, `inStock: false`) : 6 produits, dont Robusta Vietnam et Cold Brew To Go.
+- **Jamais vendus** (`salesCount: 0`) : absents des meilleures ventes.
+- **Prix** : de 2 500 à 12 000 FCFA ; **intensité** de 2 à 5.
 
 ---
 
