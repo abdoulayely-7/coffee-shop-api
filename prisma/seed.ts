@@ -4,7 +4,6 @@
  */
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
-import bcrypt from 'bcryptjs';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 
 const prisma = new PrismaClient({
@@ -292,11 +291,8 @@ const products = [
   },
 ];
 
-const DEMO_USER = {
-  email: 'demo@coffee.shop',
-  name: 'Compte Démo',
-  password: 'Password123',
-};
+/** Même numéro que le code simulé du SDK (TESTCODE-770000000). */
+const DEMO_MSISDN = '770000000';
 
 async function main(): Promise<void> {
   for (const category of categories) {
@@ -325,18 +321,14 @@ async function main(): Promise<void> {
   }
 
   await prisma.user.upsert({
-    where: { email: DEMO_USER.email },
-    create: {
-      email: DEMO_USER.email,
-      name: DEMO_USER.name,
-      passwordHash: await bcrypt.hash(DEMO_USER.password, 10),
-    },
+    where: { msisdn: DEMO_MSISDN },
+    create: { msisdn: DEMO_MSISDN },
     update: {},
   });
 
   console.log(
     `Seed terminé : ${categories.length} catégories, ${products.length} produits, ` +
-      `compte ${DEMO_USER.email} / ${DEMO_USER.password}`,
+      `utilisateur démo ${DEMO_MSISDN} (code TESTCODE-${DEMO_MSISDN})`,
   );
 }
 

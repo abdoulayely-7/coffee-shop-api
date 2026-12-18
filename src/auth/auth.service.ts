@@ -1,55 +1,43 @@
-import {
-  ConflictException,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import bcrypt from 'bcryptjs';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { User } from '../generated/prisma/client.js';
-import { isUniqueViolation } from '../common/utils/prisma-errors.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { UsersRepository } from '../users/users.repository.js';
-import type { AuthResponseDto } from './dto/auth-response.dto.js';
-import type { LoginDto } from './dto/login.dto.js';
-import type { RegisterDto } from './dto/register.dto.js';
+import type { SessionRequestDto } from './dto/session-request.dto.js';
+import type { SessionResponseDto } from './dto/session-response.dto.js';
 import type { JwtPayload } from './jwt-payload.js';
+import { LoginCodeVerifier } from './login-code-verifier.js';
 
-const BCRYPT_ROUNDS = 10;
-const INVALID_CREDENTIALS = 'Email ou mot de passe incorrect';
-
+/**
+ * Authentification de la mini app :
+ * 1. la mini app obtient un code via nativeLogin (SDK Max it) ;
+ * 2. elle l'envoie avec ses identifiants client ;
+ * 3. le backend vérifie le client, puis le code, et ouvre une session
+ *    pour l'utilisateur correspondant (créé à sa première connexion).
+ */
 @Injectable()
 export class AuthService {
   constructor(
     private readonly users: UsersRepository,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly codes: LoginCodeVerifier,
   ) {}
 
-  async register(dto: RegisterDto): Promise<AuthResponseDto> {
-    const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
-    try {
-      const user = await this.users.create({
-        email: dto.email,
-        name: dto.name,
-        passwordHash,
-      });
-      return this.buildAuthResponse(user);
-    } catch (error) {
-      if (isUniqueViolation(error)) {
-        throw new ConflictException('Un compte existe déjà avec cet email');
-      }
-      throw error;
+  async createSession(dto: SessionRequestDto): Promise<SessionResponseDto> {
+    if (!this.isKnownClient(dto.client_id, dto.client_secret)) {
+      throw new UnauthorizedException('Client non autorisé');
     }
-  }
 
-  async login(dto: LoginDto): Promise<AuthResponseDto> {
-    const user = await this.users.findByEmail(dto.email);
-    // Même message que l'email existe ou non : on ne révèle pas les comptes existants.
-    if (!user || !(await bcrypt.compare(dto.password, user.passwordHash))) {
-      throw new UnauthorizedException(INVALID_CREDENTIALS);
+    const msisdn = await this.codes.verify(dto.code);
+    if (!msisdn) {
+      throw new UnauthorizedException('Code de connexion invalide ou expiré');
     }
-    return this.buildAuthResponse(user);
+
+    const user = await this.users.findOrCreateByMsisdn(msisdn);
+    return this.buildSession(user);
   }
 
   async me(userId: number): Promise<UserResponseDto> {
@@ -60,13 +48,32 @@ export class AuthService {
     return UserResponseDto.fromEntity(user);
   }
 
-  private async buildAuthResponse(user: User): Promise<AuthResponseDto> {
-    const payload: JwtPayload = { sub: user.id, email: user.email };
+  private isKnownClient(clientId: string, clientSecret: string): boolean {
+    return (
+      safeEqual(
+        clientId,
+        this.config.getOrThrow<string>('MINIAPP_CLIENT_ID'),
+      ) &&
+      safeEqual(
+        clientSecret,
+        this.config.getOrThrow<string>('MINIAPP_CLIENT_SECRET'),
+      )
+    );
+  }
+
+  private async buildSession(user: User): Promise<SessionResponseDto> {
+    const payload: JwtPayload = { sub: user.id, msisdn: user.msisdn };
     return {
-      accessToken: await this.jwt.signAsync(payload),
-      tokenType: 'Bearer',
-      expiresIn: this.config.getOrThrow<number>('JWT_EXPIRES_IN'),
+      session_token: await this.jwt.signAsync(payload),
+      token_type: 'Bearer',
+      expires_in: this.config.getOrThrow<number>('JWT_EXPIRES_IN'),
       user: UserResponseDto.fromEntity(user),
     };
   }
+}
+
+/** Comparaison en temps constant, pour ne pas révéler le secret par la durée de réponse. */
+function safeEqual(a: string, b: string): boolean {
+  const hash = (value: string) => createHash('sha256').update(value).digest();
+  return timingSafeEqual(hash(a), hash(b));
 }

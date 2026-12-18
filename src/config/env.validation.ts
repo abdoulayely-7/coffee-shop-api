@@ -1,4 +1,9 @@
-const REQUIRED_VARIABLES = ['DATABASE_URL', 'JWT_SECRET'] as const;
+const REQUIRED_VARIABLES = [
+  'DATABASE_URL',
+  'JWT_SECRET',
+  'MINIAPP_CLIENT_ID',
+  'MINIAPP_CLIENT_SECRET',
+] as const;
 
 /**
  * Vérifie au démarrage que les variables indispensables sont présentes.

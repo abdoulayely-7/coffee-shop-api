@@ -17,12 +17,20 @@ describe('Coffee Shop API (e2e)', () => {
 
   const api = () => request(app.getHttpServer());
 
-  async function registerAndLogin(email = 'awa@example.com'): Promise<string> {
+  /** Identifiants client de la mini app (voir test-env.ts). */
+  const CLIENT = {
+    client_id: 'e2e-miniapp',
+    client_secret: 'e2e-miniapp-secret',
+    grant_type: 'client_credentials',
+  };
+
+  /** Simule la mini app : code nativeLogin → session_token. */
+  async function login(msisdn = '770000000'): Promise<string> {
     const res = await api()
-      .post('/api/auth/register')
-      .send({ email, name: 'Awa', password: 'Password123' })
-      .expect(201);
-    return `Bearer ${res.body.accessToken}`;
+      .post('/api/auth')
+      .send({ ...CLIENT, code: `TESTCODE-${msisdn}` })
+      .expect(200);
+    return `Bearer ${res.body.session_token}`;
   }
 
   beforeAll(async () => {
@@ -96,59 +104,74 @@ describe('Coffee Shop API (e2e)', () => {
   });
 
   describe('Auth', () => {
-    it("inscrit, connecte et renvoie l'utilisateur courant", async () => {
-      const register = await api()
-        .post('/api/auth/register')
-        .send({
-          email: ' Awa@Example.com ',
-          name: 'Awa',
-          password: 'Password123',
-        })
-        .expect(201);
-      expect(register.body).toMatchObject({
-        tokenType: 'Bearer',
-        expiresIn: 3600,
-        user: { email: 'awa@example.com', name: 'Awa' },
-      });
-      expect(register.body.user).not.toHaveProperty('passwordHash');
-
-      const login = await api()
-        .post('/api/auth/login')
-        .send({ email: 'awa@example.com', password: 'Password123' })
+    it('ouvre une session depuis la mini app (form-urlencoded) et renvoie /me', async () => {
+      const res = await api()
+        .post('/api/auth')
+        .type('form')
+        .send({ ...CLIENT, code: 'TESTCODE-770000000' })
         .expect(200);
+      expect(res.body).toMatchObject({
+        session_token: expect.any(String),
+        token_type: 'Bearer',
+        expires_in: 3600,
+        user: { msisdn: '770000000' },
+      });
 
       await api()
         .get('/api/auth/me')
-        .set('Authorization', `Bearer ${login.body.accessToken}`)
+        .set('Authorization', `Bearer ${res.body.session_token}`)
         .expect(200)
-        .expect(({ body }) => expect(body.email).toBe('awa@example.com'));
+        .expect(({ body }) =>
+          expect(body).toEqual({ id: res.body.user.id, msisdn: '770000000' }),
+        );
     });
 
-    it('refuse un email déjà utilisé (409)', async () => {
-      await registerAndLogin();
-      const res = await api()
-        .post('/api/auth/register')
+    it("retrouve le même utilisateur à chaque connexion d'un numéro", async () => {
+      const first = await api()
+        .post('/api/auth')
+        .send({ ...CLIENT, code: 'TESTCODE-770000000' })
+        .expect(200);
+      const second = await api()
+        .post('/api/auth')
+        .send({ ...CLIENT, code: 'TESTCODE-770000000' })
+        .expect(200);
+      expect(second.body.user.id).toBe(first.body.user.id);
+      expect(await prisma.user.count()).toBe(1);
+    });
+
+    it('refuse un client inconnu ou un code invalide (401)', async () => {
+      const badClient = await api()
+        .post('/api/auth')
         .send({
-          email: 'awa@example.com',
-          name: 'Awa',
-          password: 'Password123',
+          ...CLIENT,
+          client_secret: 'mauvais',
+          code: 'TESTCODE-770000000',
         })
-        .expect(409);
-      expect(res.body.error).toBe('CONFLICT');
+        .expect(401);
+      expect(badClient.body.message).toBe('Client non autorisé');
+
+      const badCode = await api()
+        .post('/api/auth')
+        .send({ ...CLIENT, code: 'code-forge' })
+        .expect(401);
+      expect(badCode.body.message).toBe('Code de connexion invalide ou expiré');
     });
 
     it('renvoie les erreurs de validation au format commun (400)', async () => {
       const res = await api()
-        .post('/api/auth/register')
-        .send({ email: 'pas-un-email' })
+        .post('/api/auth')
+        .send({ ...CLIENT, grant_type: 'password' })
         .expect(400);
       expect(res.body).toMatchObject({
         statusCode: 400,
         error: 'BAD_REQUEST',
-        path: '/api/auth/register',
+        path: '/api/auth',
       });
       expect(res.body.details).toEqual(
-        expect.arrayContaining(['email must be an email']),
+        expect.arrayContaining([
+          'grant_type must be one of the following values: client_credentials',
+          'code should not be empty',
+        ]),
       );
     });
 
@@ -210,7 +233,7 @@ describe('Coffee Shop API (e2e)', () => {
 
   describe('Likes', () => {
     it('like (idempotent), affiche likedByMe et la page des likes, puis retire le like', async () => {
-      const token = await registerAndLogin();
+      const token = await login();
 
       await api()
         .post(`/api/products/${productId}/like`)
@@ -249,7 +272,7 @@ describe('Coffee Shop API (e2e)', () => {
 
   describe('Panier → commande → paiement', () => {
     it('parcours complet avec paiement refusé puis accepté', async () => {
-      const token = await registerAndLogin();
+      const token = await login();
 
       await api()
         .post('/api/cart/items')
@@ -303,7 +326,7 @@ describe('Coffee Shop API (e2e)', () => {
     });
 
     it('annule une commande en attente et remet le stock', async () => {
-      const token = await registerAndLogin();
+      const token = await login();
       await api()
         .post('/api/cart/items')
         .set('Authorization', token)
@@ -327,7 +350,7 @@ describe('Coffee Shop API (e2e)', () => {
     });
 
     it('refuse un produit en rupture (409) et un panier vide (400)', async () => {
-      const token = await registerAndLogin();
+      const token = await login();
       await api()
         .post('/api/cart/items')
         .set('Authorization', token)
@@ -337,8 +360,8 @@ describe('Coffee Shop API (e2e)', () => {
     });
 
     it("ne donne pas accès aux commandes d'un autre utilisateur (404)", async () => {
-      const awa = await registerAndLogin('awa@example.com');
-      const moussa = await registerAndLogin('moussa@example.com');
+      const awa = await login('770000001');
+      const moussa = await login('770000002');
       await api()
         .post('/api/cart/items')
         .set('Authorization', awa)

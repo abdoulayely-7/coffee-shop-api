@@ -15,10 +15,10 @@ Prérequis : Node.js 22+ (24 recommandé), Docker.
 
 ```bash
 npm install
-cp .env.example .env          # puis remplacer JWT_SECRET (openssl rand -base64 48)
+cp .env.example .env          # puis remplacer JWT_SECRET et MINIAPP_CLIENT_SECRET
 docker compose up -d          # PostgreSQL sur le port 5433
 npm run db:deploy             # applique les migrations
-npm run db:seed               # 6 catégories, 20 cafés, 1 compte démo
+npm run db:seed               # 6 catégories, 20 cafés, 1 utilisateur démo
 npm run start:dev
 ```
 
@@ -28,28 +28,67 @@ npm run start:dev
 | http://localhost:3000/docs | **Swagger** : documentation interactive |
 | http://localhost:3000/docs/json | Spécification OpenAPI (JSON) |
 
-**Compte démo** : `demo@coffee.shop` / `Password123`
+**Utilisateur démo** : MSISDN `770000000` (code simulé `TESTCODE-770000000`)
 
 ---
 
 ## 🔐 Authentification
 
-1. `POST /api/auth/login` (ou `/api/auth/register`) renvoie :
+L'utilisateur ne saisit **ni email ni mot de passe** : c'est la **mini app** qui s'authentifie
+auprès du backend, à partir de l'identité Max it. L'utilisateur est identifié par son
+**MSISDN** (son numéro de téléphone) et son compte est créé à sa première connexion.
+
+```
+Mini app ── miniSDK.login() (nativeLogin) ──▶ code à usage unique
+Mini app ── POST /api/auth { client_id, client_secret, grant_type, code } ──▶ Backend
+Backend  ── vérifie le client, puis le code → MSISDN ──▶ { session_token, expires_in }
+Mini app ── Authorization: Bearer <session_token> ──▶ toutes les routes 🔐
+```
+
+1. Côté mini app, renseigner `utils/config.js` :
+
+```js
+BASE_URL: 'http://<hôte>:3000/api',
+AUTH_URL: '/auth',
+CLIENT_ID: 'coffee-shop-miniapp',      // = MINIAPP_CLIENT_ID
+CLIENT_SECRET: '<MINIAPP_CLIENT_SECRET>',
+GRANT_TYPE: 'client_credentials',
+```
+
+2. `utils/apis/auth.js` envoie le code en `application/x-www-form-urlencoded` (le JSON est aussi accepté) :
+
+```
+POST /api/auth
+client_id=coffee-shop-miniapp&client_secret=...&grant_type=client_credentials&code=TESTCODE-770000000
+```
+
+3. Réponse (noms en snake_case, contrat attendu par la mini app) :
 
 ```json
 {
-  "accessToken": "eyJhbGciOi...",
-  "tokenType": "Bearer",
-  "expiresIn": 604800,
-  "user": { "id": 1, "email": "demo@coffee.shop", "name": "Compte Démo" }
+  "session_token": "eyJhbGciOi...",
+  "token_type": "Bearer",
+  "expires_in": 604800,
+  "user": { "id": 1, "msisdn": "770000000" }
 }
 ```
 
-2. Stocker `accessToken` dans le stockage local de la mini app.
-3. L'envoyer sur chaque requête : `Authorization: Bearer <accessToken>`.
-4. Au démarrage de la mini app, appeler `GET /api/auth/me` : un **401** signifie token expiré → retour à l'écran de connexion.
+4. La mini app envoie `Authorization: Bearer <session_token>` sur chaque requête et rouvre
+   une session à l'expiration. `GET /api/auth/me` renvoie l'utilisateur courant.
 
-Dans Swagger : bouton **Authorize**, coller uniquement le token (sans `Bearer`).
+| Réponse | Cause |
+|---|---|
+| **400** | Champ manquant, ou `grant_type` différent de `client_credentials` |
+| **401** `Client non autorisé` | `client_id` / `client_secret` incorrects |
+| **401** `Code de connexion invalide ou expiré` | Code refusé |
+
+> ⚠️ **Mode formation** : le backend accepte les codes du SDK en mode simulation
+> (`TESTCODE-<msisdn>`), sans les vérifier auprès de TCMPP. N'importe qui peut donc
+> fabriquer un code : ne pas utiliser tel quel en production. La vérification réelle
+> se branche dans `src/auth/login-code-verifier.ts`.
+> Le `client_secret` est embarqué dans la mini app : il identifie l'application, il ne protège pas les données.
+
+Dans Swagger : appeler `POST /api/auth`, puis bouton **Authorize** et coller le `session_token` (sans `Bearer`).
 
 ---
 
@@ -59,8 +98,7 @@ Dans Swagger : bouton **Authorize**, coller uniquement le token (sans `Bearer`).
 
 | Méthode | Route | Accès | Rôle |
 |---|---|---|---|
-| POST | `/api/auth/register` | 🔓 | Créer un compte (connecte directement) |
-| POST | `/api/auth/login` | 🔓 | Se connecter |
+| POST | `/api/auth` | 🔓 | Ouvrir une session (code nativeLogin de la mini app) |
 | GET | `/api/auth/me` | 🔐 | Utilisateur courant |
 | GET | `/api/categories` | 🔓 | Types de cafés (+ nombre de produits) |
 | GET | `/api/products` | 🔓➕ | Catalogue : `category`, `search`, `sort`, `page`, `limit` |
@@ -122,8 +160,8 @@ Toutes les erreurs ont la même forme, à gérer une seule fois côté front :
   "statusCode": 400,
   "error": "BAD_REQUEST",
   "message": "Les données envoyées sont invalides",
-  "details": ["email must be an email"],
-  "path": "/api/auth/register",
+  "details": ["code should not be empty"],
+  "path": "/api/auth",
   "timestamp": "2026-12-10T10:00:00.000Z"
 }
 ```
@@ -131,10 +169,10 @@ Toutes les erreurs ont la même forme, à gérer une seule fois côté front :
 | Code | `error` | Cas typiques |
 |---|---|---|
 | 400 | `BAD_REQUEST` | Validation (`details`), panier vide |
-| 401 | `UNAUTHORIZED` | Token absent/invalide/expiré, mauvais identifiants |
+| 401 | `UNAUTHORIZED` | Token absent/invalide/expiré, client ou code de connexion refusé |
 | 402 | `PAYMENT_DECLINED` | Paiement refusé |
 | 404 | `NOT_FOUND` | Produit / commande introuvable |
-| 409 | `CONFLICT` | Email déjà utilisé, stock insuffisant, commande déjà payée |
+| 409 | `CONFLICT` | Stock insuffisant, commande déjà payée |
 
 ---
 
@@ -193,6 +231,8 @@ docker build -t coffee-shop-api .
 docker run -p 3000:3000 \
   -e DATABASE_URL="postgresql://user:pass@host:5432/coffee_shop" \
   -e JWT_SECRET="un-secret-long-et-aleatoire" \
+  -e MINIAPP_CLIENT_ID="coffee-shop-miniapp" \
+  -e MINIAPP_CLIENT_SECRET="secret-partage-avec-la-mini-app" \
   coffee-shop-api
 ```
 
@@ -204,7 +244,7 @@ Le conteneur applique les migrations en attente avant de démarrer.
 
 ```
 src/
-├── auth/         inscription, connexion, JWT, guards
+├── auth/         session mini app (code nativeLogin → JWT), guards
 ├── users/        accès aux utilisateurs
 ├── categories/   types de cafés
 ├── products/     catalogue, recherche, meilleures ventes

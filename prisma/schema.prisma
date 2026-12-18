@@ -13,15 +13,15 @@ datasource db {
   provider = "postgresql"
 }
 
+/// Utilisateur Max it, identifié par son numéro de téléphone (MSISDN).
+/// Créé automatiquement à sa première connexion depuis la mini app.
 model User {
-  id           Int        @id @default(autoincrement())
-  email        String     @unique
-  passwordHash String     @map("password_hash")
-  name         String
-  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  likes        Like[]
-  cartItems    CartItem[]
-  orders       Order[]
+  id        Int        @id @default(autoincrement())
+  msisdn    String     @unique
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  likes     Like[]
+  cartItems CartItem[]
+  orders    Order[]
 
   @@map("users")
 }

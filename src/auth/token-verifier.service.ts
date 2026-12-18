@@ -16,7 +16,7 @@ export class TokenVerifier {
   async verify(token: string): Promise<AuthUser> {
     try {
       const payload = await this.jwt.verifyAsync<JwtPayload>(token);
-      return { id: payload.sub, email: payload.email };
+      return { id: payload.sub, msisdn: payload.msisdn };
     } catch {
       throw new UnauthorizedException('Token invalide ou expiré');
     }

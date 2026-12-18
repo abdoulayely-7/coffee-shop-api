@@ -6,6 +6,10 @@ import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { OptionalJwtAuthGuard } from './guards/optional-jwt-auth.guard.js';
+import {
+  LoginCodeVerifier,
+  SimulatedLoginCodeVerifier,
+} from './login-code-verifier.js';
 import { TokenVerifier } from './token-verifier.service.js';
 
 /** Global : les guards sont utilisables dans tous les modules métier. */
@@ -22,7 +26,14 @@ import { TokenVerifier } from './token-verifier.service.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, TokenVerifier, JwtAuthGuard, OptionalJwtAuthGuard],
+  providers: [
+    AuthService,
+    TokenVerifier,
+    JwtAuthGuard,
+    OptionalJwtAuthGuard,
+    // Remplacer par la vérification réelle TCMPP le moment venu.
+    { provide: LoginCodeVerifier, useClass: SimulatedLoginCodeVerifier },
+  ],
   exports: [TokenVerifier, JwtAuthGuard, OptionalJwtAuthGuard],
 })
 export class AuthModule {}

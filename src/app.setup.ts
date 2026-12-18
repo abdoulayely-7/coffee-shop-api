@@ -34,7 +34,8 @@ export function setupSwagger(app: INestApplication): void {
       .setTitle('Coffee Shop API')
       .setDescription(
         'API de vente en ligne de cafés (projet fil rouge mini app Tencent Cloud). ' +
-          "Cliquez sur « Authorize » et collez l'accessToken reçu au login.",
+          'Ouvrez une session avec POST /api/auth, puis cliquez sur « Authorize » ' +
+          'et collez le session_token reçu.',
       )
       .setVersion('1.0.0')
       .addBearerAuth()

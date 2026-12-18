@@ -8,10 +8,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
-  ApiConflictResponse,
-  ApiCreatedResponse,
+  ApiConsumes,
   ApiOkResponse,
+  ApiOperation,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -19,9 +20,8 @@ import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { AuthService } from './auth.service.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
-import { AuthResponseDto } from './dto/auth-response.dto.js';
-import { LoginDto } from './dto/login.dto.js';
-import { RegisterDto } from './dto/register.dto.js';
+import { SessionRequestDto } from './dto/session-request.dto.js';
+import { SessionResponseDto } from './dto/session-response.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import type { AuthUser } from './jwt-payload.js';
 
@@ -30,28 +30,26 @@ import type { AuthUser } from './jwt-payload.js';
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
-  @Post('register')
-  @ApiCreatedResponse({
-    type: AuthResponseDto,
-    description: 'Compte créé et utilisateur connecté',
-  })
-  @ApiConflictResponse({
-    type: ErrorResponseDto,
-    description: 'Email déjà utilisé',
-  })
-  register(@Body() dto: RegisterDto): Promise<AuthResponseDto> {
-    return this.auth.register(dto);
-  }
-
-  @Post('login')
+  @Post()
   @HttpCode(HttpStatus.OK)
-  @ApiOkResponse({ type: AuthResponseDto })
+  @ApiOperation({
+    summary: 'Ouvrir une session pour la mini app',
+    description:
+      'La mini app envoie le code obtenu par nativeLogin avec ses identifiants client. ' +
+      "L'utilisateur est identifié par son MSISDN et créé à sa première connexion.",
+  })
+  @ApiConsumes('application/x-www-form-urlencoded', 'application/json')
+  @ApiOkResponse({ type: SessionResponseDto })
+  @ApiBadRequestResponse({
+    type: ErrorResponseDto,
+    description: 'Champ manquant ou grant_type différent de client_credentials',
+  })
   @ApiUnauthorizedResponse({
     type: ErrorResponseDto,
-    description: 'Identifiants incorrects',
+    description: 'Client non autorisé ou code de connexion invalide',
   })
-  login(@Body() dto: LoginDto): Promise<AuthResponseDto> {
-    return this.auth.login(dto);
+  createSession(@Body() dto: SessionRequestDto): Promise<SessionResponseDto> {
+    return this.auth.createSession(dto);
   }
 
   @Get('me')

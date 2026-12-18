@@ -1,87 +1,89 @@
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { UnauthorizedException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
-import bcrypt from 'bcryptjs';
-import { Prisma } from '../generated/prisma/client.js';
 import type { UsersRepository } from '../users/users.repository.js';
 import { AuthService } from './auth.service.js';
+import type { SessionRequestDto } from './dto/session-request.dto.js';
+import { SimulatedLoginCodeVerifier } from './login-code-verifier.js';
+
+const CONFIG: Record<string, unknown> = {
+  MINIAPP_CLIENT_ID: 'coffee-shop-miniapp',
+  MINIAPP_CLIENT_SECRET: 'miniapp-secret',
+  JWT_EXPIRES_IN: 604800,
+};
+
+const request = (
+  overrides: Partial<SessionRequestDto> = {},
+): SessionRequestDto => ({
+  client_id: 'coffee-shop-miniapp',
+  client_secret: 'miniapp-secret',
+  grant_type: 'client_credentials',
+  code: 'TESTCODE-770000000',
+  ...overrides,
+});
 
 describe('AuthService', () => {
-  let users: Record<keyof UsersRepository, ReturnType<typeof vi.fn>>;
+  let users: {
+    findById: ReturnType<typeof vi.fn>;
+    findOrCreateByMsisdn: ReturnType<typeof vi.fn>;
+  };
+  let jwt: { signAsync: ReturnType<typeof vi.fn> };
   let service: AuthService;
 
   beforeEach(() => {
-    users = { findByEmail: vi.fn(), findById: vi.fn(), create: vi.fn() };
-    const jwt = { signAsync: vi.fn().mockResolvedValue('signed-token') };
-    const config = { getOrThrow: vi.fn().mockReturnValue(604800) };
+    users = {
+      findById: vi.fn(),
+      findOrCreateByMsisdn: vi.fn((msisdn: string) => ({
+        id: 1,
+        msisdn,
+        createdAt: new Date(),
+      })),
+    };
+    jwt = { signAsync: vi.fn().mockResolvedValue('signed-token') };
+    const config = { getOrThrow: vi.fn((key: string) => CONFIG[key]) };
     service = new AuthService(
       users as unknown as UsersRepository,
       jwt as unknown as JwtService,
       config as unknown as ConfigService,
+      new SimulatedLoginCodeVerifier(),
     );
   });
 
-  it("renvoie le token et l'utilisateur sans mot de passe à l'inscription", async () => {
-    users.create.mockImplementation(
-      (data: { email: string; name: string; passwordHash: string }) => ({
-        id: 1,
-        createdAt: new Date(),
-        ...data,
-      }),
+  it('ouvre une session pour le MSISDN contenu dans le code', async () => {
+    const session = await service.createSession(request());
+
+    expect(session).toEqual({
+      session_token: 'signed-token',
+      token_type: 'Bearer',
+      expires_in: 604800,
+      user: { id: 1, msisdn: '770000000' },
+    });
+    expect(users.findOrCreateByMsisdn).toHaveBeenCalledWith('770000000');
+    expect(jwt.signAsync).toHaveBeenCalledWith({ sub: 1, msisdn: '770000000' });
+  });
+
+  it.each([
+    ['un client_id inconnu', { client_id: 'autre-app' }],
+    ['un mauvais client_secret', { client_secret: 'mauvais' }],
+  ])('renvoie 401 avec %s', async (_label, overrides) => {
+    await expect(service.createSession(request(overrides))).rejects.toThrow(
+      new UnauthorizedException('Client non autorisé'),
     );
-
-    const result = await service.register({
-      email: 'awa@example.com',
-      name: 'Awa',
-      password: 'Password123',
-    });
-
-    expect(result).toEqual({
-      accessToken: 'signed-token',
-      tokenType: 'Bearer',
-      expiresIn: 604800,
-      user: { id: 1, email: 'awa@example.com', name: 'Awa' },
-    });
-    const { passwordHash } = users.create.mock.calls[0][0] as {
-      passwordHash: string;
-    };
-    expect(passwordHash).not.toBe('Password123');
-    expect(await bcrypt.compare('Password123', passwordHash)).toBe(true);
+    expect(users.findOrCreateByMsisdn).not.toHaveBeenCalled();
   });
 
-  it("renvoie 409 si l'email est déjà utilisé", async () => {
-    users.create.mockRejectedValue(
-      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
-        code: 'P2002',
-        clientVersion: 'test',
-      }),
-    );
-    await expect(
-      service.register({
-        email: 'awa@example.com',
-        name: 'Awa',
-        password: 'Password123',
-      }),
-    ).rejects.toThrow(ConflictException);
-  });
+  it.each(['n-importe-quoi', 'TESTCODE-', 'TESTCODE-77abc', 'TESTCODE-12'])(
+    'renvoie 401 pour le code invalide "%s"',
+    async (code) => {
+      await expect(service.createSession(request({ code }))).rejects.toThrow(
+        new UnauthorizedException('Code de connexion invalide ou expiré'),
+      );
+      expect(users.findOrCreateByMsisdn).not.toHaveBeenCalled();
+    },
+  );
 
-  it('renvoie 401 avec un mauvais mot de passe', async () => {
-    users.findByEmail.mockResolvedValue({
-      id: 1,
-      email: 'awa@example.com',
-      name: 'Awa',
-      passwordHash: await bcrypt.hash('Password123', 4),
-      createdAt: new Date(),
-    });
-    await expect(
-      service.login({ email: 'awa@example.com', password: 'wrong' }),
-    ).rejects.toThrow(UnauthorizedException);
-  });
-
-  it('renvoie 401 pour un email inconnu', async () => {
-    users.findByEmail.mockResolvedValue(null);
-    await expect(
-      service.login({ email: 'x@example.com', password: 'whatever' }),
-    ).rejects.toThrow(UnauthorizedException);
+  it("renvoie 401 sur /me si l'utilisateur n'existe plus", async () => {
+    users.findById.mockResolvedValue(null);
+    await expect(service.me(1)).rejects.toThrow(UnauthorizedException);
   });
 });
