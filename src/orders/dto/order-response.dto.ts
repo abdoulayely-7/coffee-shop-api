@@ -28,14 +28,14 @@ export class OrderResponseDto {
   @ApiProperty({ example: 12 })
   id: number;
 
-  @ApiProperty({ enum: OrderStatus, example: OrderStatus.PENDING })
+  @ApiProperty({ enum: OrderStatus, example: OrderStatus.PAID })
   status: OrderStatus;
 
   @ApiProperty({ example: 13500 })
   total: number;
 
-  @ApiProperty({ example: 'PAY-6f1c...', nullable: true, type: String })
-  paymentReference: string | null;
+  @ApiProperty({ example: 'TXN-20261219-0001', nullable: true, type: String })
+  transactionId: string | null;
 
   @ApiProperty({
     example: '2026-12-10T10:05:00.000Z',
@@ -55,7 +55,7 @@ export class OrderResponseDto {
       id: order.id,
       status: order.status,
       total: order.total,
-      paymentReference: order.paymentReference,
+      transactionId: order.transactionId,
       paidAt: order.paidAt,
       createdAt: order.createdAt,
       items: order.items.map((item) => ({

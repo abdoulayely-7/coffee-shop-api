@@ -56,8 +56,17 @@ export class OrdersRepository {
     });
   }
 
-  create(
+  findByTransactionId(transactionId: string): Promise<OrderWithItems | null> {
+    return this.prisma.order.findUnique({
+      where: { transactionId },
+      include: orderInclude,
+    });
+  }
+
+  /** Crée une commande déjà payée dans la mini app. */
+  createPaid(
     userId: number,
+    transactionId: string,
     lines: NewOrderLine[],
     db: DbClient,
   ): Promise<OrderWithItems> {
@@ -66,68 +75,30 @@ export class OrdersRepository {
       0,
     );
     return db.order.create({
-      data: { userId, total, items: { create: lines } },
+      data: {
+        userId,
+        transactionId,
+        total,
+        status: OrderStatus.PAID,
+        paidAt: new Date(),
+        items: { create: lines },
+      },
       include: orderInclude,
     });
   }
 
-  /** Décrémente le stock seulement s'il est suffisant (une seule requête, sans course). */
-  async reserveStock(
+  /** Sort le stock et compte la vente, seulement si le stock suffit (une seule requête, sans course). */
+  async sell(
     productId: number,
     quantity: number,
     db: DbClient,
   ): Promise<boolean> {
     const { count } = await db.product.updateMany({
       where: { id: productId, stock: { gte: quantity } },
-      data: { stock: { decrement: quantity } },
-    });
-    return count === 1;
-  }
-
-  async releaseStock(
-    productId: number,
-    quantity: number,
-    db: DbClient,
-  ): Promise<void> {
-    await db.product.update({
-      where: { id: productId },
-      data: { stock: { increment: quantity } },
-    });
-  }
-
-  async recordSales(
-    productId: number,
-    quantity: number,
-    db: DbClient,
-  ): Promise<void> {
-    await db.product.update({
-      where: { id: productId },
-      data: { salesCount: { increment: quantity } },
-    });
-  }
-
-  /** Renvoie false si la commande n'était plus PENDING (double paiement concurrent). */
-  async markPaid(
-    id: number,
-    userId: number,
-    paymentReference: string,
-    db: DbClient,
-  ): Promise<boolean> {
-    const { count } = await db.order.updateMany({
-      where: { id, userId, status: OrderStatus.PENDING },
-      data: { status: OrderStatus.PAID, paymentReference, paidAt: new Date() },
-    });
-    return count === 1;
-  }
-
-  async markCancelled(
-    id: number,
-    userId: number,
-    db: DbClient,
-  ): Promise<boolean> {
-    const { count } = await db.order.updateMany({
-      where: { id, userId, status: OrderStatus.PENDING },
-      data: { status: OrderStatus.CANCELLED },
+      data: {
+        stock: { decrement: quantity },
+        salesCount: { increment: quantity },
+      },
     });
     return count === 1;
   }

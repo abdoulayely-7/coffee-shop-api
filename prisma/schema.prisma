@@ -14,13 +14,13 @@ datasource db {
 }
 
 /// Propriétaire de commandes, créé automatiquement. Un seul identifiant est renseigné
-/// (contrainte users_identity_check) : msisdn (V2, compte Max it) ou guestId (V1, invité).
+/// (contrainte users_identity_check) : msisdn (V2, compte Max it) ou guestMsisdn (V1, numéro déclaré sans preuve).
 model User {
-  id        Int        @id @default(autoincrement())
-  msisdn    String?    @unique
-  guestId   String?    @unique @map("guest_id")
-  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  orders    Order[]
+  id          Int      @id @default(autoincrement())
+  msisdn      String?  @unique
+  guestMsisdn String?  @unique @map("guest_msisdn")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  orders      Order[]
 
   @@map("users")
 }
@@ -66,16 +66,17 @@ enum OrderStatus {
 }
 
 model Order {
-  id               Int         @id @default(autoincrement())
-  userId           Int         @map("user_id")
-  status           OrderStatus @default(PENDING)
+  id            Int         @id @default(autoincrement())
+  userId        Int         @map("user_id")
+  status        OrderStatus @default(PENDING)
   // Total (même unité que price), figé à la création
-  total            Int
-  paymentReference String?     @unique @map("payment_reference")
-  paidAt           DateTime?   @map("paid_at") @db.Timestamptz(3)
-  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items            OrderItem[]
+  total         Int
+  // Reçu par la mini app lors du paiement ; unique : une transaction = une commande
+  transactionId String?     @unique @map("transaction_id")
+  paidAt        DateTime?   @map("paid_at") @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items         OrderItem[]
 
   @@index([userId, createdAt])
   @@map("orders")

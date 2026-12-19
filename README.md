@@ -76,41 +76,38 @@ on commence avec la V1, puis chacun passe à la V2 quand il est prêt.
 |---|---|---|
 | Adresse | `/api/v1` | `/api/v2` |
 | Catalogue, catégories, meilleures ventes | public | public |
-| Commandes | en-tête `X-Guest-Id` | en-tête `Authorization: Bearer <session_token>` |
+| Commandes | en-tête `X-Msisdn` (numéro de téléphone) | en-tête `Authorization: Bearer <session_token>` |
 | Réponses | identiques | identiques |
 
 ### Commencer avec la V1
 
-Les commandes ont besoin d'un propriétaire, sinon toute la classe verrait les mêmes.
-La mini app génère un identifiant au premier lancement et le garde en local :
+L'utilisateur est identifié par son **numéro de téléphone**, comme en V2. La mini app le lit
+avec le SDK et l'envoie sur chaque appel à `/orders` :
 
 ```js
-export function getGuestId() {
-  let guestId = wx.getStorageSync('guestId');
-  if (!guestId) {
-    guestId = `guest-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    wx.setStorageSync('guestId', guestId);
-  }
-  return guestId;
-}
+const { msisdn } = await miniSDK.user();
 
 // Sur chaque appel à /orders
-header: { 'X-Guest-Id': getGuestId() }
+header: { 'X-Msisdn': msisdn }
 ```
 
-Format : 16 à 64 caractères (lettres, chiffres, `-`, `_`), sinon **400**.
+Format : 9 à 15 chiffres, sans espace ni `+`, sinon **400**.
+
+> En simulation, `miniSDK.user()` renvoie le numéro écrit dans `fixtures` (`app.js`).
+> Chaque apprenant doit y mettre **un numéro différent**, sinon tous partagent les mêmes commandes.
 
 ### Passer de la V1 à la V2
 
 1. Dans `BASE_URL`, remplacer `/api/v1` par `/api/v2`.
 2. Au lancement, ouvrir une session avec `POST /auth` (voir ci-dessous) et garder le `session_token`.
-3. Remplacer l'en-tête `X-Guest-Id` par `Authorization: Bearer <session_token>`.
+3. Remplacer l'en-tête `X-Msisdn` par `Authorization: Bearer <session_token>`.
 4. Gérer le **401** : rouvrir une session, puis relancer la requête.
 
 Les pages et le format des réponses ne changent pas. Les commandes passées en V1 restent en V1 :
-elles n'apparaissent pas dans le compte V2.
+elles n'apparaissent pas dans le compte V2, même avec le même numéro.
 
-> ⚠️ `X-Guest-Id` n'est **pas** une authentification : qui connaît l'identifiant voit les commandes.
+> ⚠️ `X-Msisdn` n'est **pas** une authentification : qui connaît un numéro voit ses commandes V1.
+> Utiliser de préférence des numéros de test.
 > Après la formation, couper la V1 avec `API_V1_ENABLED=false` : `/api/v1` répond alors **410**.
 
 ---
@@ -177,7 +174,7 @@ Dans Swagger : appeler `POST /api/v2/auth`, puis bouton **Authorize** et coller 
 
 ## 📚 Endpoints
 
-🔓 public · 👤 `X-Guest-Id` en V1, `session_token` en V2 · 🔐 `session_token` obligatoire
+🔓 public · 👤 `X-Msisdn` en V1, `session_token` en V2 · 🔐 `session_token` obligatoire
 
 Remplacer `{v}` par `v1` ou `v2`. Les exemples plus bas utilisent `v1` : ils sont identiques en `v2`.
 
@@ -187,11 +184,9 @@ Remplacer `{v}` par `v1` ou `v2`. Les exemples plus bas utilisent `v1` : ils son
 | GET | `/api/{v}/products` | 🔓 | Catalogue : `category`, `search`, `ids`, `sort`, `page`, `limit` |
 | GET | `/api/{v}/products/best-sellers` | 🔓 | Meilleures ventes (`limit`, 6 par défaut) |
 | GET | `/api/{v}/products/:id` | 🔓 | Détail d'un produit |
-| POST | `/api/{v}/orders` | 👤 | **Valider le panier local** `{ items: [{ productId, quantity }] }` → commande `PENDING` |
+| POST | `/api/{v}/orders` | 👤 | **Créer la commande payée** `{ transactionId, items: [{ productId, quantity }] }` → `PAID` |
 | GET | `/api/{v}/orders` | 👤 | Historique des commandes |
 | GET | `/api/{v}/orders/:id` | 👤 | Détail d'une commande |
-| POST | `/api/{v}/orders/:id/pay` | 👤 | **Paiement simulé** → `PAID` |
-| POST | `/api/{v}/orders/:id/cancel` | 👤 | Annuler une commande non payée |
 | POST | `/api/v2/auth` | 🔓 | **V2 seulement** : ouvrir une session (code nativeLogin) |
 | GET | `/api/v2/auth/me` | 🔐 | **V2 seulement** : utilisateur courant |
 | GET | `/api/health` | 🔓 | État de l'API (sans version) |
@@ -219,33 +214,37 @@ son stockage local (`wx.setStorageSync`). Ajouter, retirer ou liker ne coûte do
   pour obtenir les infos à jour (prix, stock, image). Un produit absent de la réponse n'existe plus :
   le retirer du stockage local.
 
-### Commande
+### 💳 Paiement et commande
+
+La mini app **paie d'abord**, puis crée la commande avec l'identifiant de transaction reçu :
+
+```
+Mini app ── miniSDK.pay({ amount, ... }) ──▶ txnid
+Mini app ── POST /api/v1/orders { transactionId: txnid, items } ──▶ commande PAID
+```
 
 ```json
 POST /api/v1/orders
-{ "items": [{ "productId": 3, "quantity": 2 }, { "productId": 7, "quantity": 1 }] }
+{
+  "transactionId": "MP-DEV-1797670026733",
+  "items": [{ "productId": 3, "quantity": 2 }, { "productId": 7, "quantity": 1 }]
+}
 ```
 
-- Le backend **ne fait pas confiance au panier local** : il relit les produits, recalcule les prix et le total,
-  et réserve le stock. Le montant qui fait foi est celui de la réponse.
+- **Avant de payer**, recharger le panier avec `GET /api/v1/products?ids=3,7&limit=50` pour vérifier le stock
+  et calculer le montant : une fois le paiement fait, un **409** laisse un paiement sans commande.
+- **Garder le `txnid` en local** jusqu'au **201**. En cas de coupure réseau, renvoyer la même requête :
+  la commande existante est retournée, sans doublon. Vider ensuite le panier local.
+- Le backend **ne fait pas confiance au panier local** : il recalcule les prix et le total, sort le stock
+  et compte les ventes (`salesCount`).
 - **Tout ou rien** : si un produit manque de stock (**409**) ou n'existe plus (**404**), rien n'est modifié.
-  Le message indique le produit en cause pour mettre à jour le panier.
-- **400** : panier vide, quantité hors de 1 à 99, produit en double, ou champ inconnu (ex. `price`).
-- Après un **201**, vider le panier local.
-- Les **meilleures ventes** (`salesCount`) ne sont comptées qu'au **paiement**.
-- Annuler une commande `PENDING` remet les produits en stock.
+  Le message indique le produit en cause.
+- **409** aussi si le `transactionId` a déjà servi pour une autre commande.
+- **400** : `transactionId` absent ou mal formé (1 à 64 caractères : lettres, chiffres, `.`, `_`, `-`), panier vide,
+  quantité hors de 1 à 99, produit en double, ou champ inconnu (ex. `price`).
 
-### 💳 Paiement simulé
-
-```json
-POST /api/v1/orders/12/pay
-{ "cardNumber": "4242424242424242", "cardHolder": "AWA DIOP" }
-```
-
-| Carte | Résultat |
-|---|---|
-| `4000000000000002` | ❌ **402** `PAYMENT_DECLINED` (pour tester l'affichage d'erreur) |
-| toute autre carte à 16 chiffres | ✅ **200**, commande `PAID` |
+> ⚠️ **Mode formation** : le paiement est simulé par le SDK (`txnid` en `MP-DEV-...`) et le backend ne vérifie
+> ni la transaction ni le montant payé. En production, il faudrait les contrôler auprès du prestataire de paiement.
 
 ---
 
@@ -266,11 +265,10 @@ Toutes les erreurs ont la même forme, à gérer une seule fois côté front :
 
 | Code | `error` | Cas typiques |
 |---|---|---|
-| 400 | `BAD_REQUEST` | Validation (`details`), panier vide, produit en double, `X-Guest-Id` absent (V1) |
+| 400 | `BAD_REQUEST` | Validation (`details`), panier vide, produit en double, `transactionId` ou `X-Msisdn` (V1) absent |
 | 401 | `UNAUTHORIZED` | Token absent/invalide/expiré, client ou code de connexion refusé |
-| 402 | `PAYMENT_DECLINED` | Paiement refusé |
 | 404 | `NOT_FOUND` | Produit / commande introuvable |
-| 409 | `CONFLICT` | Stock insuffisant, commande déjà payée |
+| 409 | `CONFLICT` | Stock insuffisant, `transactionId` déjà utilisé |
 | 410 | `GONE` | API V1 désactivée |
 
 ---
@@ -394,12 +392,11 @@ Chaque push sur `main` redéploie l'API et applique les nouvelles migrations.
 
 ```
 src/
-├── auth/         session mini app (V2), invités (V1), guards
+├── auth/         session mini app (V2), numéro de téléphone (V1), guards
 ├── users/        accès aux utilisateurs
 ├── categories/   types de cafés
 ├── products/     catalogue, recherche, meilleures ventes
-├── orders/       commandes, paiement, annulation
-├── payments/     simulateur de paiement
+├── orders/       commandes payées (transactionId)
 ├── prisma/       client Prisma unique
 └── common/       format d'erreur, pagination
 ```

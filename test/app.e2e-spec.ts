@@ -262,79 +262,72 @@ describe('Coffee Shop API (e2e)', () => {
     });
   });
 
-  describe('Commande → paiement', () => {
-    it('parcours complet avec paiement refusé puis accepté', async () => {
-      const token = await login();
-
-      // Panier local de la mini app : aucun prix envoyé, le backend le recalcule
-      const order = await api()
+  describe('Commande payée dans la mini app', () => {
+    let token: string;
+    const order = (
+      items: unknown,
+      transactionId: unknown = 'MP-DEV-1',
+      auth = token,
+    ) =>
+      api()
         .post('/api/v2/orders')
-        .set('Authorization', token)
-        .send({ items: [{ productId, quantity: 3 }] })
-        .expect(201);
-      expect(order.body).toMatchObject({ status: 'PENDING', total: 7500 });
-      expect(order.body.items[0]).toMatchObject({
-        unitPrice: 2500,
-        quantity: 3,
-      });
+        .set('Authorization', auth)
+        .send({ transactionId, items });
+    const productState = () =>
+      prisma.product.findUniqueOrThrow({ where: { id: productId } });
 
-      const declined = await api()
-        .post(`/api/v2/orders/${order.body.id}/pay`)
-        .set('Authorization', token)
-        .send({ cardNumber: '4000000000000002', cardHolder: 'AWA' })
-        .expect(402);
-      expect(declined.body.error).toBe('PAYMENT_DECLINED');
-
-      const paid = await api()
-        .post(`/api/v2/orders/${order.body.id}/pay`)
-        .set('Authorization', token)
-        .send({ cardNumber: '4242 4242 4242 4242', cardHolder: 'AWA' })
-        .expect(200);
-      expect(paid.body).toMatchObject({
-        status: 'PAID',
-        paymentReference: expect.stringMatching(/^PAY-/),
-      });
-
-      await api()
-        .post(`/api/v2/orders/${order.body.id}/pay`)
-        .set('Authorization', token)
-        .send({ cardNumber: '4242424242424242', cardHolder: 'AWA' })
-        .expect(409);
-
-      const product = await prisma.product.findUniqueOrThrow({
-        where: { id: productId },
-      });
-      expect(product).toMatchObject({ stock: 2, salesCount: 13 });
+    beforeEach(async () => {
+      token = await login();
     });
 
-    it('annule une commande en attente et remet le stock', async () => {
-      const token = await login();
-      const order = await api()
-        .post('/api/v2/orders')
-        .set('Authorization', token)
-        .send({ items: [{ productId, quantity: 4 }] })
-        .expect(201);
+    it('crée la commande PAID, sort le stock et compte les ventes', async () => {
+      // Aucun prix envoyé : le backend le recalcule
+      const res = await order([{ productId, quantity: 3 }]).expect(201);
+      expect(res.body).toMatchObject({
+        status: 'PAID',
+        total: 7500,
+        transactionId: 'MP-DEV-1',
+        paidAt: expect.any(String),
+      });
+      expect(res.body.items[0]).toMatchObject({ unitPrice: 2500, quantity: 3 });
+      expect(await productState()).toMatchObject({ stock: 2, salesCount: 13 });
 
-      const cancelled = await api()
-        .post(`/api/v2/orders/${order.body.id}/cancel`)
+      const history = await api()
+        .get('/api/v2/orders')
         .set('Authorization', token)
         .expect(200);
-      expect(cancelled.body.status).toBe('CANCELLED');
+      expect(history.body).toEqual([res.body]);
+    });
 
-      const product = await prisma.product.findUniqueOrThrow({
-        where: { id: productId },
-      });
-      expect(product).toMatchObject({ stock: 5, salesCount: 10 });
+    it('ne crée pas de doublon si la même transaction est renvoyée, même en parallèle', async () => {
+      // 5 en stock et 3 demandés : un doublon viderait le stock ou renverrait 409
+      const responses = await Promise.all(
+        Array.from({ length: 5 }, () => order([{ productId, quantity: 3 }])),
+      );
+      expect(responses.map((res) => res.status)).toEqual(Array(5).fill(201));
+      expect(new Set(responses.map((res) => res.body.id)).size).toBe(1);
+      expect(await prisma.order.count()).toBe(1);
+      expect(await productState()).toMatchObject({ stock: 2, salesCount: 13 });
+    });
+
+    it('refuse un transactionId réutilisé (409), absent ou mal formé (400)', async () => {
+      const items = [{ productId, quantity: 1 }];
+      await order(items).expect(201);
+      await order([{ productId, quantity: 2 }]).expect(409);
+      await order(items, 'MP-DEV-1', await login('770000002')).expect(409);
+
+      for (const invalid of ['', 'avec espace', 42, null, 'x'.repeat(65)]) {
+        await order(items, invalid).expect(400);
+      }
+      await api()
+        .post('/api/v2/orders')
+        .set('Authorization', token)
+        .send({ items })
+        .expect(400);
+      expect(await prisma.order.count()).toBe(1);
     });
 
     it('refuse rupture (409), produit inconnu (404), panier vide ou invalide (400) sans rien modifier', async () => {
-      const token = await login();
-      const order = (items: unknown) =>
-        api()
-          .post('/api/v2/orders')
-          .set('Authorization', token)
-          .send({ items });
-
       const conflict = await order([
         { productId, quantity: 2 },
         { productId: outOfStockId, quantity: 1 },
@@ -353,44 +346,30 @@ describe('Coffee Shop API (e2e)', () => {
       await order([{ productId, quantity: 1, price: 1 }]).expect(400);
 
       // Tout ou rien : la première ligne n'a pas consommé de stock
-      const product = await prisma.product.findUniqueOrThrow({
-        where: { id: productId },
-      });
-      expect(product.stock).toBe(5);
+      expect(await productState()).toMatchObject({ stock: 5, salesCount: 10 });
       expect(await prisma.order.count()).toBe(0);
     });
 
     it("ne donne pas accès aux commandes d'un autre utilisateur (404)", async () => {
-      const awa = await login('770000001');
-      const moussa = await login('770000002');
-      const order = await api()
-        .post('/api/v2/orders')
-        .set('Authorization', awa)
-        .send({ items: [{ productId, quantity: 1 }] })
-        .expect(201);
-
+      const res = await order([{ productId, quantity: 1 }]).expect(201);
       await api()
-        .get(`/api/v2/orders/${order.body.id}`)
-        .set('Authorization', moussa)
-        .expect(404);
-      await api()
-        .post(`/api/v2/orders/${order.body.id}/pay`)
-        .set('Authorization', moussa)
-        .send({ cardNumber: '4242424242424242', cardHolder: 'MOUSSA' })
+        .get(`/api/v2/orders/${res.body.id}`)
+        .set('Authorization', await login('770000002'))
         .expect(404);
     });
   });
 
   describe('API V1 (sans authentification)', () => {
-    const GUEST = 'guest-1111-aaaa-bbbb';
-    const OTHER_GUEST = 'guest-2222-cccc-dddd';
-    const CARD = { cardNumber: '4242424242424242', cardHolder: 'AWA' };
+    const AWA = '770000001';
+    const MOUSSA = '770000002';
 
-    const orderAsGuest = (guestId: string) =>
+    const orderAs = (msisdn: string, transactionId = 'MP-DEV-1') =>
       api()
         .post('/api/v1/orders')
-        .set('X-Guest-Id', guestId)
-        .send({ items: [{ productId, quantity: 1 }] });
+        .set('X-Msisdn', msisdn)
+        .send({ transactionId, items: [{ productId, quantity: 1 }] });
+    const ordersOf = (msisdn: string) =>
+      api().get('/api/v1/orders').set('X-Msisdn', msisdn);
 
     it('sert le même catalogue que la V2', async () => {
       for (const path of ['products', 'products/best-sellers', 'categories']) {
@@ -400,72 +379,65 @@ describe('Coffee Shop API (e2e)', () => {
       }
     });
 
-    it('commande et paie sans token', async () => {
-      const order = await orderAsGuest(GUEST).expect(201);
-      expect(order.body).toMatchObject({ status: 'PENDING', total: 2500 });
+    it('sépare les commandes de chaque numéro', async () => {
+      const order = await orderAs(AWA).expect(201);
+      expect(order.body).toMatchObject({ status: 'PAID', total: 2500 });
 
-      const paid = await api()
-        .post(`/api/v1/orders/${order.body.id}/pay`)
-        .set('X-Guest-Id', GUEST)
-        .send(CARD)
-        .expect(200);
-      expect(paid.body.status).toBe('PAID');
-    });
-
-    it('sépare les commandes de chaque invité', async () => {
-      const order = await orderAsGuest(GUEST).expect(201);
-
-      const mine = await api()
-        .get('/api/v1/orders')
-        .set('X-Guest-Id', GUEST)
-        .expect(200);
-      expect(mine.body).toHaveLength(1);
-
-      const other = await api()
-        .get('/api/v1/orders')
-        .set('X-Guest-Id', OTHER_GUEST)
-        .expect(200);
-      expect(other.body).toEqual([]);
+      expect((await ordersOf(AWA).expect(200)).body).toEqual([order.body]);
+      expect((await ordersOf(MOUSSA).expect(200)).body).toEqual([]);
       await api()
         .get(`/api/v1/orders/${order.body.id}`)
-        .set('X-Guest-Id', OTHER_GUEST)
+        .set('X-Msisdn', MOUSSA)
         .expect(404);
     });
 
-    it('ne crée qu’un invité pour des requêtes simultanées', async () => {
-      const responses = await Promise.all(
-        Array.from({ length: 5 }, () =>
-          api().get('/api/v1/orders').set('X-Guest-Id', GUEST),
-        ),
-      );
-      expect(responses.map((res) => res.status)).toEqual(Array(5).fill(200));
-      expect(await prisma.user.count()).toBe(1);
+    it('ne crée qu’un utilisateur par numéro pour des requêtes simultanées', async () => {
+      // Plusieurs séries : la première ouvre les connexions, les suivantes sont vraiment concurrentes
+      for (let round = 0; round < 5; round++) {
+        const msisdn = `77000010${round}`;
+        const v1 = await Promise.all(
+          Array.from({ length: 5 }, () => ordersOf(msisdn)),
+        );
+        const v2 = await Promise.all(
+          Array.from({ length: 5 }, () =>
+            api()
+              .post('/api/v2/auth')
+              .send({ ...CLIENT, code: `TESTCODE-${msisdn}` }),
+          ),
+        );
+        expect([...v1, ...v2].map((res) => res.status)).toEqual(
+          Array(10).fill(200),
+        );
+      }
+      // Un compte V1 et un compte V2 par numéro
+      expect(await prisma.user.count()).toBe(10);
     });
 
-    it('refuse un X-Guest-Id absent ou mal formé (400)', async () => {
+    it('refuse un X-Msisdn absent ou mal formé (400)', async () => {
       await api().get('/api/v1/orders').expect(400);
-      await api().get('/api/v1/orders').set('X-Guest-Id', 'court').expect(400);
+      for (const invalid of ['7700', '+221770000001', '77 000 00 01', 'awa']) {
+        await ordersOf(invalid).expect(400);
+      }
     });
 
-    it("ne donne jamais accès aux commandes d'un compte V2", async () => {
-      const token = await login();
+    it('ne donne jamais accès au compte V2 du même numéro', async () => {
+      const token = await login(AWA);
       const order = await api()
         .post('/api/v2/orders')
         .set('Authorization', token)
-        .send({ items: [{ productId, quantity: 1 }] })
+        .send({
+          transactionId: 'MP-DEV-V2',
+          items: [{ productId, quantity: 1 }],
+        })
         .expect(201);
 
+      expect((await ordersOf(AWA).expect(200)).body).toEqual([]);
       await api()
         .get(`/api/v1/orders/${order.body.id}`)
-        .set('X-Guest-Id', GUEST)
+        .set('X-Msisdn', AWA)
         .expect(404);
-      // Un numéro de téléphone ne permet pas de se faire passer pour son titulaire
-      await api()
-        .get('/api/v1/orders')
-        .set('X-Guest-Id', '770000000')
-        .expect(400);
-      // L'identifiant invité ne remplace pas le token en V2
-      await api().get('/api/v2/orders').set('X-Guest-Id', GUEST).expect(401);
+      // Le numéro ne remplace pas le token en V2
+      await api().get('/api/v2/orders').set('X-Msisdn', AWA).expect(401);
     });
 
     it("n'expose pas /auth en V1", async () => {

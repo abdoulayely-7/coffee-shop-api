@@ -7,7 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { GUEST_HEADER } from './auth/guards/guest.guard.js';
+import { MSISDN_HEADER } from './auth/guards/msisdn.guard.js';
 import type { ErrorResponseDto } from './common/dto/error-response.dto.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 
@@ -50,14 +50,14 @@ export function setupSwagger(app: INestApplication): void {
       .setTitle('Coffee Shop API')
       .setDescription(
         'API de vente en ligne de cafés (projet fil rouge mini app Tencent Cloud). ' +
-          'V1 : sans authentification, renseignez X-Guest-Id dans « Authorize » pour les commandes. ' +
+          'V1 : sans authentification, renseignez X-Msisdn (numéro de téléphone) dans « Authorize » pour les commandes. ' +
           'V2 : ouvrez une session avec POST /api/v2/auth, puis collez le session_token dans « Authorize ».',
       )
       .setVersion('2.0.0')
       .addBearerAuth()
       .addApiKey(
-        { type: 'apiKey', in: 'header', name: GUEST_HEADER },
-        GUEST_HEADER,
+        { type: 'apiKey', in: 'header', name: MSISDN_HEADER },
+        MSISDN_HEADER,
       )
       .build(),
   );

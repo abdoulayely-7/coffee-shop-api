@@ -4,7 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { UsersModule } from '../users/users.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
-import { GuestGuard } from './guards/guest.guard.js';
+import { MsisdnGuard } from './guards/msisdn.guard.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import {
   LoginCodeVerifier,
@@ -30,11 +30,11 @@ import { TokenVerifier } from './token-verifier.service.js';
     AuthService,
     TokenVerifier,
     JwtAuthGuard,
-    GuestGuard,
+    MsisdnGuard,
     // Remplacer par la vérification réelle TCMPP le moment venu.
     { provide: LoginCodeVerifier, useClass: SimulatedLoginCodeVerifier },
   ],
-  // UsersModule : GuestGuard est instancié dans le module qui l'utilise.
-  exports: [TokenVerifier, JwtAuthGuard, GuestGuard, UsersModule],
+  // UsersModule : MsisdnGuard est instancié dans le module qui l'utilise.
+  exports: [TokenVerifier, JwtAuthGuard, MsisdnGuard, UsersModule],
 })
 export class AuthModule {}
