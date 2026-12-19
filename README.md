@@ -303,6 +303,7 @@ Les images sont copiées dans le dossier `coffee-shop/products` et `imageUrl` es
 | `npm run db:deploy` | Appliquer les migrations |
 | `npm run db:seed` | Données de démo (réinitialise stock et ventes des produits de démo) |
 | `npm run db:reset` | ⚠️ Vide la base, rejoue les migrations et le seed |
+| `npm run db:setup:remote` | Migrations et seed sur la base en ligne (`.env.neon`) |
 | `npm run db:studio` | Interface Prisma Studio |
 | `npm test` | Tests unitaires |
 | `npm run test:e2e` | Tests e2e (base `coffee_shop_test` du conteneur Docker) |
@@ -324,6 +325,53 @@ docker run -p 3000:3000 \
 
 Le conteneur applique les migrations en attente avant de démarrer.
 Ajouter `-e API_V1_ENABLED=false` pour ne garder que la V2.
+
+---
+
+## ☁️ Déploiement : Render + Neon (gratuit)
+
+L'API tourne sur **Render** (image Docker, HTTPS fourni) et la base sur **Neon**.
+La base gratuite de Render n'est pas utilisée : elle expire 30 jours après sa création.
+
+### 1. Créer la base sur Neon
+
+1. Sur [neon.com](https://neon.com), créer un projet dans la région **AWS Frankfurt** (`aws-eu-central-1`).
+2. Cliquer sur **Connect**, désactiver **Connection pooling** et copier l'URL
+   (l'hôte ne doit **pas** contenir `-pooler`).
+3. À la racine du projet, créer `.env.neon` (ignoré par Git) :
+
+```bash
+DATABASE_URL="postgresql://...?sslmode=require"
+```
+
+4. Créer les tables et remplir le catalogue :
+
+```bash
+npm run db:setup:remote
+```
+
+### 2. Déployer l'API sur Render
+
+1. Sur [render.com](https://render.com), se connecter avec GitHub, puis **New > Blueprint** et choisir ce dépôt.
+   Render lit `render.yaml`.
+2. Coller l'URL Neon quand Render demande `DATABASE_URL`. Les secrets `JWT_SECRET` et
+   `MINIAPP_CLIENT_SECRET` sont générés automatiquement.
+3. Vérifier `https://<service>.onrender.com/api/health`, puis `/docs`.
+
+Chaque push sur `main` redéploie l'API et applique les nouvelles migrations.
+
+### 3. Brancher la mini app
+
+- `BASE_URL` : `https://<service>.onrender.com/api/v1` (puis `/api/v2`).
+- Déclarer `https://<service>.onrender.com` dans les domaines **request** de la console TCMPP.
+- Pour la V2, donner aux apprenants `MINIAPP_CLIENT_SECRET` (Render > **Environment**).
+
+### Limites des offres gratuites
+
+- **Mise en veille** : après 15 minutes sans requête, Render arrête l'API. La requête suivante
+  attend une minute ou plus. Ouvrir `/api/health` quelques minutes avant chaque séance.
+- **Quotas** : 750 heures par mois chez Render ; 1 Go et 100 heures de calcul (CU-h) par mois et par projet chez Neon.
+- **Stock** : relancer `npm run db:setup:remote` remet le stock et les ventes de démo à leurs valeurs initiales.
 
 ---
 

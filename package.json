@@ -22,6 +22,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:setup:remote": "node --env-file=.env.neon node_modules/prisma/build/index.js migrate deploy && node --env-file=.env.neon node_modules/prisma/build/index.js db seed",
     "db:reset": "prisma migrate reset --force",
     "db:studio": "prisma studio",
     "prisma:generate": "prisma generate",

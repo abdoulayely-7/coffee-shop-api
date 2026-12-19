@@ -1,0 +1,32 @@
+# Déploiement Render (Blueprint) : https://render.com/docs/blueprint-spec
+# La base est hébergée chez Neon : la base gratuite de Render expire après 30 jours.
+services:
+  - type: web
+    name: coffee-shop-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PORT
+        value: 3000
+      # URL de connexion directe Neon, demandée à la création du Blueprint
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 604800
+      - key: MINIAPP_CLIENT_ID
+        value: coffee-shop-miniapp
+      # À donner aux apprenants pour la V2 (Render > Environment)
+      - key: MINIAPP_CLIENT_SECRET
+        generateValue: true
+      # "false" après la formation : /api/v1 répond 410
+      - key: API_V1_ENABLED
+        value: "true"
+      - key: CORS_ORIGINS
+        value: "*"

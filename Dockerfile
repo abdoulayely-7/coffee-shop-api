@@ -27,5 +27,6 @@ COPY --from=build --chown=node:node /app/prisma.config.ts ./
 USER node
 EXPOSE 3000
 
-# Applique les migrations en attente puis démarre l'API
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]
+# Applique les migrations en attente puis démarre l'API.
+# Sans npx (démarrage plus rapide) ; exec : Node reçoit les signaux d'arrêt.
+CMD ["sh", "-c", "node node_modules/prisma/build/index.js migrate deploy && exec node dist/main.js"]
