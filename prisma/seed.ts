@@ -820,6 +820,12 @@ const products = [
 /** Même numéro que le code simulé du SDK (TESTCODE-770000000). */
 const DEMO_MSISDN = '770000000';
 
+/**
+ * Base partagée par toute la classe : stocks multipliés pour que les tests de chacun
+ * ne vident pas le catalogue. Les produits à 0 restent en rupture (cas d'affichage).
+ */
+const STOCK_FACTOR = 1000;
+
 async function main(): Promise<void> {
   for (const category of categories) {
     await prisma.category.upsert({
@@ -837,7 +843,11 @@ async function main(): Promise<void> {
   );
 
   for (const { img, category, ...product } of products) {
-    const data = { ...product, categoryId: categoryIds.get(category)! };
+    const data = {
+      ...product,
+      stock: product.stock * STOCK_FACTOR,
+      categoryId: categoryIds.get(category)!,
+    };
     await prisma.product.upsert({
       where: { slug: product.slug },
       create: { ...data, imageUrl: image(img) },

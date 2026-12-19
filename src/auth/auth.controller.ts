@@ -25,7 +25,7 @@ import { SessionResponseDto } from './dto/session-response.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import type { AuthUser } from './jwt-payload.js';
 
-@ApiTags('Auth')
+@ApiTags('Auth V2 (miniSDK)')
 @Controller({ path: 'auth', version: '2' })
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
@@ -35,7 +35,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Ouvrir une session pour la mini app',
     description:
-      'La mini app envoie le code obtenu par nativeLogin avec ses identifiants client. ' +
+      'La mini app envoie le code obtenu par miniSDK.login() (nativeLogin) avec ses identifiants client. ' +
       "L'utilisateur est identifié par son MSISDN et créé à sa première connexion.",
   })
   @ApiConsumes('application/x-www-form-urlencoded', 'application/json')

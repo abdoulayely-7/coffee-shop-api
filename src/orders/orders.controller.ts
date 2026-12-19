@@ -25,8 +25,8 @@ export abstract class OrdersController {
   @ApiOperation({
     summary: 'Créer la commande payée à partir du panier local',
     description:
-      'À appeler après le paiement, avec le transactionId reçu. Les prix et le total sont ' +
-      'recalculés par le backend. En cas de coupure réseau, renvoyer la même requête : ' +
+      'À appeler après le paiement simulé, avec un transactionId unique généré par la mini app. Les prix et le total sont ' +
+      'recalculés par le backend. En cas de coupure réseau, renvoyer la même requête (même transactionId) : ' +
       'la commande existante est retournée, sans doublon. Vider le panier local après un 201.',
   })
   @ApiCreatedResponse({ type: OrderResponseDto })

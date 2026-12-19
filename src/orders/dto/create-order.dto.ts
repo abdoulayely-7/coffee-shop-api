@@ -31,8 +31,9 @@ export class CreateOrderItemDto {
  */
 export class CreateOrderDto {
   @ApiProperty({
-    example: 'TXN-20261219-0001',
-    description: 'Identifiant renvoyé par le paiement (txnid du SDK)',
+    example: 'TXN-1797670026733-k3f9x2ab',
+    description:
+      'Identifiant unique du paiement simulé, généré par la mini app : un nouveau par commande',
     maxLength: 64,
   })
   @IsString()

@@ -5,7 +5,7 @@ Les apprenants réalisent la mini app (front) et consomment cette API REST.
 
 - **Stack** : NestJS 12 · TypeScript · PostgreSQL 16 · Prisma 7 · JWT · Swagger
 - **Images** : URL publiques (Unsplash) par défaut, copiables vers **Cloudinary** (offre gratuite)
-- **Paiement** : simulé (aucune donnée bancaire stockée)
+- **Paiement** : simulé par la mini app (aucune donnée bancaire envoyée)
 
 ---
 
@@ -61,6 +61,7 @@ Le seed crée **63 cafés** répartis en **8 catégories**, chacun avec sa photo
 
 De quoi tester tous les cas d'affichage :
 - **Pagination** : 63 produits, soit 6 pages avec la limite par défaut (12).
+- **Stocks** : de 8 000 à 100 000 unités par produit, car toute la classe partage la même base.
 - **Ruptures de stock** (`stock: 0`, `inStock: false`) : 6 produits, dont Robusta Vietnam et Cold Brew To Go.
 - **Jamais vendus** (`salesCount: 0`) : absents des meilleures ventes.
 - **Prix** : de 2 500 à 12 000 FCFA ; **intensité** de 2 à 5.
@@ -81,29 +82,34 @@ on commence avec la V1, puis chacun passe à la V2 quand il est prêt.
 
 ### Commencer avec la V1
 
-L'utilisateur est identifié par son **numéro de téléphone**, comme en V2. La mini app le lit
-avec le SDK et l'envoie sur chaque appel à `/orders` :
+La V1 n'utilise **pas** `miniSDK` : de simples appels HTTP suffisent.
+L'utilisateur est identifié par son **numéro de téléphone**, écrit dans `utils/config.js`
+et envoyé sur chaque appel à `/orders` :
 
 ```js
-const { msisdn } = await miniSDK.user();
+// utils/config.js : chaque apprenant met un numéro différent
+MSISDN: '770000001',
 
 // Sur chaque appel à /orders
-header: { 'X-Msisdn': msisdn }
+header: { 'X-Msisdn': config.MSISDN }
 ```
 
 Format : 9 à 15 chiffres, sans espace ni `+`, sinon **400**.
 
-> En simulation, `miniSDK.user()` renvoie le numéro écrit dans `fixtures` (`app.js`).
-> Chaque apprenant doit y mettre **un numéro différent**, sinon tous partagent les mêmes commandes.
+> Avec le même numéro, deux apprenants voient les mêmes commandes.
+
+Dans Swagger : bouton **Authorize**, puis saisir son numéro dans `X-Msisdn`.
 
 ### Passer de la V1 à la V2
 
 1. Dans `BASE_URL`, remplacer `/api/v1` par `/api/v2`.
-2. Au lancement, ouvrir une session avec `POST /auth` (voir ci-dessous) et garder le `session_token`.
-3. Remplacer l'en-tête `X-Msisdn` par `Authorization: Bearer <session_token>`.
+2. Ajouter `miniSDK` : au lancement, `miniSDK.login()` donne un code à envoyer à `POST /auth` (voir ci-dessous).
+   Garder le `session_token` reçu. En simulation, mettre son propre numéro dans `fixtures` (`app.js`) :
+   `loginCode: 'TESTCODE-770000001'`.
+3. Remplacer l'en-tête `X-Msisdn` par `Authorization: Bearer <session_token>` : le backend connaît alors le numéro.
 4. Gérer le **401** : rouvrir une session, puis relancer la requête.
 
-Les pages et le format des réponses ne changent pas. Les commandes passées en V1 restent en V1 :
+Les pages, le `transactionId` et le format des réponses ne changent pas. Les commandes passées en V1 restent en V1 :
 elles n'apparaissent pas dans le compte V2, même avec le même numéro.
 
 > ⚠️ `X-Msisdn` n'est **pas** une authentification : qui connaît un numéro voit ses commandes V1.
@@ -187,7 +193,7 @@ Remplacer `{v}` par `v1` ou `v2`. Les exemples plus bas utilisent `v1` : ils son
 | POST | `/api/{v}/orders` | 👤 | **Créer la commande payée** `{ transactionId, items: [{ productId, quantity }] }` → `PAID` |
 | GET | `/api/{v}/orders` | 👤 | Historique des commandes |
 | GET | `/api/{v}/orders/:id` | 👤 | Détail d'une commande |
-| POST | `/api/v2/auth` | 🔓 | **V2 seulement** : ouvrir une session (code nativeLogin) |
+| POST | `/api/v2/auth` | 🔓 | **V2 seulement** : ouvrir une session (code de `miniSDK.login()`) |
 | GET | `/api/v2/auth/me` | 🔐 | **V2 seulement** : utilisateur courant |
 | GET | `/api/health` | 🔓 | État de l'API (sans version) |
 
@@ -216,25 +222,26 @@ son stockage local (`wx.setStorageSync`). Ajouter, retirer ou liker ne coûte do
 
 ### 💳 Paiement et commande
 
-La mini app **paie d'abord**, puis crée la commande avec l'identifiant de transaction reçu :
+La mini app simule **d'abord** le paiement (écran de confirmation), ce qui donne un `transactionId`,
+puis elle crée la commande avec. C'est pareil en V1 et en V2 :
 
-```
-Mini app ── miniSDK.pay({ amount, ... }) ──▶ txnid
-Mini app ── POST /api/v1/orders { transactionId: txnid, items } ──▶ commande PAID
+```js
+// Un nouvel identifiant par commande
+const transactionId = `TXN-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 ```
 
 ```json
 POST /api/v1/orders
 {
-  "transactionId": "MP-DEV-1797670026733",
+  "transactionId": "TXN-1797670026733-k3f9x2ab",
   "items": [{ "productId": 3, "quantity": 2 }, { "productId": 7, "quantity": 1 }]
 }
 ```
 
 - **Avant de payer**, recharger le panier avec `GET /api/v1/products?ids=3,7&limit=50` pour vérifier le stock
   et calculer le montant : une fois le paiement fait, un **409** laisse un paiement sans commande.
-- **Garder le `txnid` en local** jusqu'au **201**. En cas de coupure réseau, renvoyer la même requête :
-  la commande existante est retournée, sans doublon. Vider ensuite le panier local.
+- **Garder le `transactionId` en local** jusqu'au **201**. En cas de coupure réseau, renvoyer la même requête
+  avec le **même** `transactionId` : la commande existante est retournée, sans doublon. Vider ensuite le panier local.
 - Le backend **ne fait pas confiance au panier local** : il recalcule les prix et le total, sort le stock
   et compte les ventes (`salesCount`).
 - **Tout ou rien** : si un produit manque de stock (**409**) ou n'existe plus (**404**), rien n'est modifié.
@@ -243,7 +250,7 @@ POST /api/v1/orders
 - **400** : `transactionId` absent ou mal formé (1 à 64 caractères : lettres, chiffres, `.`, `_`, `-`), panier vide,
   quantité hors de 1 à 99, produit en double, ou champ inconnu (ex. `price`).
 
-> ⚠️ **Mode formation** : le paiement est simulé par le SDK (`txnid` en `MP-DEV-...`) et le backend ne vérifie
+> ⚠️ **Mode formation** : le paiement est simulé par la mini app et le backend ne vérifie
 > ni la transaction ni le montant payé. En production, il faudrait les contrôler auprès du prestataire de paiement.
 
 ---
@@ -283,7 +290,7 @@ Les prix (`price`, `total`, `lineTotal`) sont des **entiers en FCFA**. Le front 
 
 Les mini apps n'appellent que des domaines **HTTPS déclarés** dans la console :
 
-- **request** : le domaine de l'API déployée (ex. `https://api.mon-domaine.com`)
+- **request** : `https://coffee-shop-api-ic50.onrender.com`
 - **downloadFile / images** : `https://images.unsplash.com` et/ou `https://res.cloudinary.com`
 
 En local, activer l'option de l'outil de développement qui désactive la vérification des domaines.
@@ -375,7 +382,8 @@ Chaque push sur `main` redéploie l'API et applique les nouvelles migrations.
 
 - `BASE_URL` : `https://coffee-shop-api-ic50.onrender.com/api/v1` (puis `/api/v2`).
 - Déclarer `https://coffee-shop-api-ic50.onrender.com` dans les domaines **request** de la console TCMPP.
-- Pour la V2, donner aux apprenants `MINIAPP_CLIENT_SECRET` (Render > **Environment**).
+- V1 : donner un numéro de test différent à chaque apprenant.
+- V2 : donner aux apprenants `MINIAPP_CLIENT_SECRET` (Render > **Environment**).
 
 ### Limites des offres gratuites
 

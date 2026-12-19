@@ -34,7 +34,11 @@ export class OrderResponseDto {
   @ApiProperty({ example: 13500 })
   total: number;
 
-  @ApiProperty({ example: 'TXN-20261219-0001', nullable: true, type: String })
+  @ApiProperty({
+    example: 'TXN-1797670026733-k3f9x2ab',
+    nullable: true,
+    type: String,
+  })
   transactionId: string | null;
 
   @ApiProperty({
