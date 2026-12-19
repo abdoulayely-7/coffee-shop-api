@@ -13,11 +13,12 @@ datasource db {
   provider = "postgresql"
 }
 
-/// Utilisateur Max it, identifié par son numéro de téléphone (MSISDN).
-/// Créé automatiquement à sa première connexion depuis la mini app.
+/// Propriétaire de commandes, créé automatiquement. Un seul identifiant est renseigné
+/// (contrainte users_identity_check) : msisdn (V2, compte Max it) ou guestId (V1, invité).
 model User {
   id        Int        @id @default(autoincrement())
-  msisdn    String     @unique
+  msisdn    String?    @unique
+  guestId   String?    @unique @map("guest_id")
   createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   orders    Order[]
 
@@ -57,8 +58,6 @@ model Product {
   @@index([salesCount])
   @@map("products")
 }
-
-
 
 enum OrderStatus {
   PENDING

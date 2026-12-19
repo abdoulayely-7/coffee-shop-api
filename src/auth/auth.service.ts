@@ -37,7 +37,7 @@ export class AuthService {
     }
 
     const user = await this.users.findOrCreateByMsisdn(msisdn);
-    return this.buildSession(user);
+    return this.buildSession(user, msisdn);
   }
 
   async me(userId: number): Promise<UserResponseDto> {
@@ -61,8 +61,11 @@ export class AuthService {
     );
   }
 
-  private async buildSession(user: User): Promise<SessionResponseDto> {
-    const payload: JwtPayload = { sub: user.id, msisdn: user.msisdn };
+  private async buildSession(
+    user: User,
+    msisdn: string,
+  ): Promise<SessionResponseDto> {
+    const payload: JwtPayload = { sub: user.id, msisdn };
     return {
       session_token: await this.jwt.signAsync(payload),
       token_type: 'Bearer',

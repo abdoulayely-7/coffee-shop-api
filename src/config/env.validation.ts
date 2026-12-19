@@ -24,5 +24,14 @@ export function validateEnv(
     throw new Error('JWT_EXPIRES_IN doit être un nombre entier de secondes');
   }
 
-  return { ...config, JWT_EXPIRES_IN: expiresIn };
+  const apiV1Enabled = config.API_V1_ENABLED ?? 'true';
+  if (apiV1Enabled !== 'true' && apiV1Enabled !== 'false') {
+    throw new Error('API_V1_ENABLED doit valoir "true" ou "false"');
+  }
+
+  return {
+    ...config,
+    JWT_EXPIRES_IN: expiresIn,
+    API_V1_ENABLED: apiV1Enabled === 'true',
+  };
 }

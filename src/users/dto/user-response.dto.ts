@@ -7,10 +7,11 @@ export class UserResponseDto {
   id: number;
 
   @ApiProperty({
+    type: String,
     example: '770000000',
     description: 'Numéro de téléphone Max it (MSISDN)',
   })
-  msisdn: string;
+  msisdn: string | null;
 
   static fromEntity(user: User): UserResponseDto {
     return { id: user.id, msisdn: user.msisdn };

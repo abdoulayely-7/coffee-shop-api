@@ -1,28 +1,23 @@
 import {
   Body,
-  Controller,
   Get,
   HttpCode,
   HttpStatus,
+  Inject,
   Param,
   ParseIntPipe,
   Post,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
-  ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiResponse,
-  ApiTags,
-  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { AuthUser } from '../auth/jwt-payload.js';
 import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
 import { CreateOrderDto } from './dto/create-order.dto.js';
@@ -30,13 +25,12 @@ import { OrderResponseDto } from './dto/order-response.dto.js';
 import { PayOrderDto } from './dto/pay-order.dto.js';
 import { OrdersService } from './orders.service.js';
 
-@ApiTags('Commandes')
-@ApiBearerAuth()
-@ApiUnauthorizedResponse({ type: ErrorResponseDto })
-@UseGuards(JwtAuthGuard)
-@Controller('orders')
-export class OrdersController {
-  constructor(private readonly orders: OrdersService) {}
+/**
+ * Routes de commande communes aux deux versions de l'API.
+ * Seule l'identification change : invité en V1, session_token en V2.
+ */
+export abstract class OrdersController {
+  constructor(@Inject(OrdersService) private readonly orders: OrdersService) {}
 
   @Post()
   @ApiOperation({

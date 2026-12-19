@@ -6,10 +6,9 @@ export interface JwtPayload {
   msisdn: string;
 }
 
-/** Utilisateur authentifié attaché à la requête par les guards. */
+/** Utilisateur attaché à la requête par les guards : compte Max it (V2) ou invité (V1). */
 export interface AuthUser {
   id: number;
-  msisdn: string;
 }
 
 /** Requête Express enrichie par les guards d'authentification. */

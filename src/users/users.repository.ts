@@ -18,4 +18,13 @@ export class UsersRepository {
       update: {},
     });
   }
+
+  /** API V1 : retrouve l'invité par son identifiant local, ou le crée. */
+  findOrCreateByGuestId(guestId: string): Promise<User> {
+    return this.prisma.user.upsert({
+      where: { guestId },
+      create: { guestId },
+      update: {},
+    });
+  }
 }

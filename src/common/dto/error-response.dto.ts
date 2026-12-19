@@ -21,7 +21,7 @@ export class ErrorResponseDto {
   })
   details?: string[];
 
-  @ApiProperty({ example: '/api/auth/register' })
+  @ApiProperty({ example: '/api/v2/orders' })
   path: string;
 
   @ApiProperty({ example: '2026-12-10T10:00:00.000Z' })

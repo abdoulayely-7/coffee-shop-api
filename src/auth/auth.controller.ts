@@ -26,7 +26,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import type { AuthUser } from './jwt-payload.js';
 
 @ApiTags('Auth')
-@Controller('auth')
+@Controller({ path: 'auth', version: '2' })
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 

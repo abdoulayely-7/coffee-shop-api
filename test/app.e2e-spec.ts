@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
@@ -27,7 +28,7 @@ describe('Coffee Shop API (e2e)', () => {
   /** Simule la mini app : code nativeLogin → session_token. */
   async function login(msisdn = '770000000'): Promise<string> {
     const res = await api()
-      .post('/api/auth')
+      .post('/api/v2/auth')
       .send({ ...CLIENT, code: `TESTCODE-${msisdn}` })
       .expect(200);
     return `Bearer ${res.body.session_token}`;
@@ -106,7 +107,7 @@ describe('Coffee Shop API (e2e)', () => {
   describe('Auth', () => {
     it('ouvre une session depuis la mini app (form-urlencoded) et renvoie /me', async () => {
       const res = await api()
-        .post('/api/auth')
+        .post('/api/v2/auth')
         .type('form')
         .send({ ...CLIENT, code: 'TESTCODE-770000000' })
         .expect(200);
@@ -118,7 +119,7 @@ describe('Coffee Shop API (e2e)', () => {
       });
 
       await api()
-        .get('/api/auth/me')
+        .get('/api/v2/auth/me')
         .set('Authorization', `Bearer ${res.body.session_token}`)
         .expect(200)
         .expect(({ body }) =>
@@ -128,11 +129,11 @@ describe('Coffee Shop API (e2e)', () => {
 
     it("retrouve le même utilisateur à chaque connexion d'un numéro", async () => {
       const first = await api()
-        .post('/api/auth')
+        .post('/api/v2/auth')
         .send({ ...CLIENT, code: 'TESTCODE-770000000' })
         .expect(200);
       const second = await api()
-        .post('/api/auth')
+        .post('/api/v2/auth')
         .send({ ...CLIENT, code: 'TESTCODE-770000000' })
         .expect(200);
       expect(second.body.user.id).toBe(first.body.user.id);
@@ -141,7 +142,7 @@ describe('Coffee Shop API (e2e)', () => {
 
     it('refuse un client inconnu ou un code invalide (401)', async () => {
       const badClient = await api()
-        .post('/api/auth')
+        .post('/api/v2/auth')
         .send({
           ...CLIENT,
           client_secret: 'mauvais',
@@ -151,7 +152,7 @@ describe('Coffee Shop API (e2e)', () => {
       expect(badClient.body.message).toBe('Client non autorisé');
 
       const badCode = await api()
-        .post('/api/auth')
+        .post('/api/v2/auth')
         .send({ ...CLIENT, code: 'code-forge' })
         .expect(401);
       expect(badCode.body.message).toBe('Code de connexion invalide ou expiré');
@@ -159,13 +160,13 @@ describe('Coffee Shop API (e2e)', () => {
 
     it('renvoie les erreurs de validation au format commun (400)', async () => {
       const res = await api()
-        .post('/api/auth')
+        .post('/api/v2/auth')
         .send({ ...CLIENT, grant_type: 'password' })
         .expect(400);
       expect(res.body).toMatchObject({
         statusCode: 400,
         error: 'BAD_REQUEST',
-        path: '/api/auth',
+        path: '/api/v2/auth',
       });
       expect(res.body.details).toEqual(
         expect.arrayContaining([
@@ -176,9 +177,9 @@ describe('Coffee Shop API (e2e)', () => {
     });
 
     it('protège les routes privées (401)', async () => {
-      await api().get('/api/orders').expect(401);
+      await api().get('/api/v2/orders').expect(401);
       await api()
-        .get('/api/orders')
+        .get('/api/v2/orders')
         .set('Authorization', 'Bearer faux-token')
         .expect(401);
     });
@@ -187,7 +188,7 @@ describe('Coffee Shop API (e2e)', () => {
   describe('Catalogue', () => {
     it('filtre par catégorie, recherche et pagine', async () => {
       const byCategory = await api()
-        .get('/api/products?category=arabica&sort=price_asc')
+        .get('/api/v2/products?category=arabica&sort=price_asc')
         .expect(200);
       expect(byCategory.body.data.map((p: { slug: string }) => p.slug)).toEqual(
         ['robusta', 'moka'],
@@ -200,18 +201,20 @@ describe('Coffee Shop API (e2e)', () => {
       });
 
       const search = await api()
-        .get('/api/products?search=ÉTHIOPIE')
+        .get('/api/v2/products?search=ÉTHIOPIE')
         .expect(200);
       expect(search.body.data.map((p: { slug: string }) => p.slug)).toEqual([
         'moka',
       ]);
 
-      const page2 = await api().get('/api/products?limit=2&page=2').expect(200);
+      const page2 = await api()
+        .get('/api/v2/products?limit=2&page=2')
+        .expect(200);
       expect(page2.body.data).toHaveLength(1);
     });
 
     it('liste les catégories avec leur nombre de produits', async () => {
-      const res = await api().get('/api/categories').expect(200);
+      const res = await api().get('/api/v2/categories').expect(200);
       expect(res.body).toEqual([
         expect.objectContaining({ slug: 'arabica', productCount: 2 }),
         expect.objectContaining({ slug: 'cafe-touba', productCount: 1 }),
@@ -219,7 +222,7 @@ describe('Coffee Shop API (e2e)', () => {
     });
 
     it('classe les meilleures ventes', async () => {
-      const res = await api().get('/api/products/best-sellers').expect(200);
+      const res = await api().get('/api/v2/products/best-sellers').expect(200);
       expect(res.body.map((p: { slug: string }) => p.slug)).toEqual([
         'moka',
         'touba',
@@ -227,14 +230,14 @@ describe('Coffee Shop API (e2e)', () => {
     });
 
     it('renvoie 404 pour un produit inconnu', async () => {
-      await api().get('/api/products/9999').expect(404);
+      await api().get('/api/v2/products/9999').expect(404);
     });
   });
 
   describe('Likes et panier locaux', () => {
     it('recharge des produits précis avec ids (sans token)', async () => {
       const res = await api()
-        .get(`/api/products?ids=${productId},${outOfStockId},9999`)
+        .get(`/api/v2/products?ids=${productId},${outOfStockId},9999`)
         .expect(200);
       expect(res.body.data.map((p: { id: number }) => p.id)).toEqual(
         expect.arrayContaining([productId, outOfStockId]),
@@ -242,15 +245,18 @@ describe('Coffee Shop API (e2e)', () => {
       expect(res.body.meta.total).toBe(2);
       expect(res.body.data[0]).not.toHaveProperty('likedByMe');
 
-      await api().get('/api/products?ids=3,abc').expect(400);
+      await api().get('/api/v2/products?ids=3,abc').expect(400);
     });
 
     it("n'expose plus de routes panier ni likes côté serveur", async () => {
       const token = await login();
-      await api().get('/api/cart').set('Authorization', token).expect(404);
-      await api().get('/api/me/likes').set('Authorization', token).expect(404);
+      await api().get('/api/v2/cart').set('Authorization', token).expect(404);
       await api()
-        .post(`/api/products/${productId}/like`)
+        .get('/api/v2/me/likes')
+        .set('Authorization', token)
+        .expect(404);
+      await api()
+        .post(`/api/v2/products/${productId}/like`)
         .set('Authorization', token)
         .expect(404);
     });
@@ -262,7 +268,7 @@ describe('Coffee Shop API (e2e)', () => {
 
       // Panier local de la mini app : aucun prix envoyé, le backend le recalcule
       const order = await api()
-        .post('/api/orders')
+        .post('/api/v2/orders')
         .set('Authorization', token)
         .send({ items: [{ productId, quantity: 3 }] })
         .expect(201);
@@ -273,14 +279,14 @@ describe('Coffee Shop API (e2e)', () => {
       });
 
       const declined = await api()
-        .post(`/api/orders/${order.body.id}/pay`)
+        .post(`/api/v2/orders/${order.body.id}/pay`)
         .set('Authorization', token)
         .send({ cardNumber: '4000000000000002', cardHolder: 'AWA' })
         .expect(402);
       expect(declined.body.error).toBe('PAYMENT_DECLINED');
 
       const paid = await api()
-        .post(`/api/orders/${order.body.id}/pay`)
+        .post(`/api/v2/orders/${order.body.id}/pay`)
         .set('Authorization', token)
         .send({ cardNumber: '4242 4242 4242 4242', cardHolder: 'AWA' })
         .expect(200);
@@ -290,7 +296,7 @@ describe('Coffee Shop API (e2e)', () => {
       });
 
       await api()
-        .post(`/api/orders/${order.body.id}/pay`)
+        .post(`/api/v2/orders/${order.body.id}/pay`)
         .set('Authorization', token)
         .send({ cardNumber: '4242424242424242', cardHolder: 'AWA' })
         .expect(409);
@@ -304,13 +310,13 @@ describe('Coffee Shop API (e2e)', () => {
     it('annule une commande en attente et remet le stock', async () => {
       const token = await login();
       const order = await api()
-        .post('/api/orders')
+        .post('/api/v2/orders')
         .set('Authorization', token)
         .send({ items: [{ productId, quantity: 4 }] })
         .expect(201);
 
       const cancelled = await api()
-        .post(`/api/orders/${order.body.id}/cancel`)
+        .post(`/api/v2/orders/${order.body.id}/cancel`)
         .set('Authorization', token)
         .expect(200);
       expect(cancelled.body.status).toBe('CANCELLED');
@@ -324,7 +330,10 @@ describe('Coffee Shop API (e2e)', () => {
     it('refuse rupture (409), produit inconnu (404), panier vide ou invalide (400) sans rien modifier', async () => {
       const token = await login();
       const order = (items: unknown) =>
-        api().post('/api/orders').set('Authorization', token).send({ items });
+        api()
+          .post('/api/v2/orders')
+          .set('Authorization', token)
+          .send({ items });
 
       const conflict = await order([
         { productId, quantity: 2 },
@@ -355,20 +364,140 @@ describe('Coffee Shop API (e2e)', () => {
       const awa = await login('770000001');
       const moussa = await login('770000002');
       const order = await api()
-        .post('/api/orders')
+        .post('/api/v2/orders')
         .set('Authorization', awa)
         .send({ items: [{ productId, quantity: 1 }] })
         .expect(201);
 
       await api()
-        .get(`/api/orders/${order.body.id}`)
+        .get(`/api/v2/orders/${order.body.id}`)
         .set('Authorization', moussa)
         .expect(404);
       await api()
-        .post(`/api/orders/${order.body.id}/pay`)
+        .post(`/api/v2/orders/${order.body.id}/pay`)
         .set('Authorization', moussa)
         .send({ cardNumber: '4242424242424242', cardHolder: 'MOUSSA' })
         .expect(404);
+    });
+  });
+
+  describe('API V1 (sans authentification)', () => {
+    const GUEST = 'guest-1111-aaaa-bbbb';
+    const OTHER_GUEST = 'guest-2222-cccc-dddd';
+    const CARD = { cardNumber: '4242424242424242', cardHolder: 'AWA' };
+
+    const orderAsGuest = (guestId: string) =>
+      api()
+        .post('/api/v1/orders')
+        .set('X-Guest-Id', guestId)
+        .send({ items: [{ productId, quantity: 1 }] });
+
+    it('sert le même catalogue que la V2', async () => {
+      for (const path of ['products', 'products/best-sellers', 'categories']) {
+        const v1 = await api().get(`/api/v1/${path}`).expect(200);
+        const v2 = await api().get(`/api/v2/${path}`).expect(200);
+        expect(v1.body).toEqual(v2.body);
+      }
+    });
+
+    it('commande et paie sans token', async () => {
+      const order = await orderAsGuest(GUEST).expect(201);
+      expect(order.body).toMatchObject({ status: 'PENDING', total: 2500 });
+
+      const paid = await api()
+        .post(`/api/v1/orders/${order.body.id}/pay`)
+        .set('X-Guest-Id', GUEST)
+        .send(CARD)
+        .expect(200);
+      expect(paid.body.status).toBe('PAID');
+    });
+
+    it('sépare les commandes de chaque invité', async () => {
+      const order = await orderAsGuest(GUEST).expect(201);
+
+      const mine = await api()
+        .get('/api/v1/orders')
+        .set('X-Guest-Id', GUEST)
+        .expect(200);
+      expect(mine.body).toHaveLength(1);
+
+      const other = await api()
+        .get('/api/v1/orders')
+        .set('X-Guest-Id', OTHER_GUEST)
+        .expect(200);
+      expect(other.body).toEqual([]);
+      await api()
+        .get(`/api/v1/orders/${order.body.id}`)
+        .set('X-Guest-Id', OTHER_GUEST)
+        .expect(404);
+    });
+
+    it('ne crée qu’un invité pour des requêtes simultanées', async () => {
+      const responses = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          api().get('/api/v1/orders').set('X-Guest-Id', GUEST),
+        ),
+      );
+      expect(responses.map((res) => res.status)).toEqual(Array(5).fill(200));
+      expect(await prisma.user.count()).toBe(1);
+    });
+
+    it('refuse un X-Guest-Id absent ou mal formé (400)', async () => {
+      await api().get('/api/v1/orders').expect(400);
+      await api().get('/api/v1/orders').set('X-Guest-Id', 'court').expect(400);
+    });
+
+    it("ne donne jamais accès aux commandes d'un compte V2", async () => {
+      const token = await login();
+      const order = await api()
+        .post('/api/v2/orders')
+        .set('Authorization', token)
+        .send({ items: [{ productId, quantity: 1 }] })
+        .expect(201);
+
+      await api()
+        .get(`/api/v1/orders/${order.body.id}`)
+        .set('X-Guest-Id', GUEST)
+        .expect(404);
+      // Un numéro de téléphone ne permet pas de se faire passer pour son titulaire
+      await api()
+        .get('/api/v1/orders')
+        .set('X-Guest-Id', '770000000')
+        .expect(400);
+      // L'identifiant invité ne remplace pas le token en V2
+      await api().get('/api/v2/orders').set('X-Guest-Id', GUEST).expect(401);
+    });
+
+    it("n'expose pas /auth en V1", async () => {
+      await api().post('/api/v1/auth').send(CLIENT).expect(404);
+    });
+
+    it('répond 410 une fois désactivée, sans toucher à la V2', async () => {
+      const moduleRef = await Test.createTestingModule({
+        imports: [AppModule],
+      }).compile();
+      const v2Only: INestApplication<App> = moduleRef.createNestApplication();
+      const config = v2Only.get(ConfigService);
+      const read = config.getOrThrow.bind(config) as (key: string) => unknown;
+      vi.spyOn(config, 'getOrThrow').mockImplementation((key: string) =>
+        key === 'API_V1_ENABLED' ? false : read(key),
+      );
+      configureApp(v2Only);
+      await v2Only.init();
+
+      try {
+        const server = v2Only.getHttpServer();
+        const gone = await request(server).get('/api/v1/products').expect(410);
+        expect(gone.body).toMatchObject({
+          statusCode: 410,
+          error: 'GONE',
+          path: '/api/v1/products',
+        });
+        await request(server).get('/api/v2/products').expect(200);
+        await request(server).get('/api/health').expect(200);
+      } finally {
+        await v2Only.close();
+      }
     });
   });
 });

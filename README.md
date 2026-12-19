@@ -24,7 +24,8 @@ npm run start:dev
 
 | URL | Description |
 |---|---|
-| http://localhost:3000/api | Base de l'API |
+| http://localhost:3000/api/v1 | API **V1**, sans authentification |
+| http://localhost:3000/api/v2 | API **V2**, avec authentification |
 | http://localhost:3000/docs | **Swagger** : documentation interactive |
 | http://localhost:3000/docs/json | Spécification OpenAPI (JSON) |
 
@@ -53,7 +54,55 @@ De quoi tester tous les cas d'affichage :
 
 ---
 
-## 🔐 Authentification
+## 🧭 V1 sans auth, V2 avec auth
+
+Les deux versions tournent **en même temps**, dans le même déploiement et sur la même base :
+on commence avec la V1, puis chacun passe à la V2 quand il est prêt.
+
+| | V1 | V2 |
+|---|---|---|
+| Adresse | `/api/v1` | `/api/v2` |
+| Catalogue, catégories, meilleures ventes | public | public |
+| Commandes | en-tête `X-Guest-Id` | en-tête `Authorization: Bearer <session_token>` |
+| Réponses | identiques | identiques |
+
+### Commencer avec la V1
+
+Les commandes ont besoin d'un propriétaire, sinon toute la classe verrait les mêmes.
+La mini app génère un identifiant au premier lancement et le garde en local :
+
+```js
+export function getGuestId() {
+  let guestId = wx.getStorageSync('guestId');
+  if (!guestId) {
+    guestId = `guest-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    wx.setStorageSync('guestId', guestId);
+  }
+  return guestId;
+}
+
+// Sur chaque appel à /orders
+header: { 'X-Guest-Id': getGuestId() }
+```
+
+Format : 16 à 64 caractères (lettres, chiffres, `-`, `_`), sinon **400**.
+
+### Passer de la V1 à la V2
+
+1. Dans `BASE_URL`, remplacer `/api/v1` par `/api/v2`.
+2. Au lancement, ouvrir une session avec `POST /auth` (voir ci-dessous) et garder le `session_token`.
+3. Remplacer l'en-tête `X-Guest-Id` par `Authorization: Bearer <session_token>`.
+4. Gérer le **401** : rouvrir une session, puis relancer la requête.
+
+Les pages et le format des réponses ne changent pas. Les commandes passées en V1 restent en V1 :
+elles n'apparaissent pas dans le compte V2.
+
+> ⚠️ `X-Guest-Id` n'est **pas** une authentification : qui connaît l'identifiant voit les commandes.
+> Après la formation, couper la V1 avec `API_V1_ENABLED=false` : `/api/v1` répond alors **410**.
+
+---
+
+## 🔐 Authentification (V2)
 
 L'utilisateur ne saisit **ni email ni mot de passe** : c'est la **mini app** qui s'authentifie
 auprès du backend, à partir de l'identité Max it. L'utilisateur est identifié par son
@@ -61,7 +110,7 @@ auprès du backend, à partir de l'identité Max it. L'utilisateur est identifi�
 
 ```
 Mini app ── miniSDK.login() (nativeLogin) ──▶ code à usage unique
-Mini app ── POST /api/auth { client_id, client_secret, grant_type, code } ──▶ Backend
+Mini app ── POST /api/v2/auth { client_id, client_secret, grant_type, code } ──▶ Backend
 Backend  ── vérifie le client, puis le code → MSISDN ──▶ { session_token, expires_in }
 Mini app ── Authorization: Bearer <session_token> ──▶ toutes les routes 🔐
 ```
@@ -69,7 +118,7 @@ Mini app ── Authorization: Bearer <session_token> ──▶ toutes les route
 1. Côté mini app, renseigner `utils/config.js` :
 
 ```js
-BASE_URL: 'http://<hôte>:3000/api',
+BASE_URL: 'http://<hôte>:3000/api/v2',
 AUTH_URL: '/auth',
 CLIENT_ID: 'coffee-shop-miniapp',      // = MINIAPP_CLIENT_ID
 CLIENT_SECRET: '<MINIAPP_CLIENT_SECRET>',
@@ -79,7 +128,7 @@ GRANT_TYPE: 'client_credentials',
 2. `utils/apis/auth.js` envoie le code en `application/x-www-form-urlencoded` (le JSON est aussi accepté) :
 
 ```
-POST /api/auth
+POST /api/v2/auth
 client_id=coffee-shop-miniapp&client_secret=...&grant_type=client_credentials&code=TESTCODE-770000000
 ```
 
@@ -95,7 +144,7 @@ client_id=coffee-shop-miniapp&client_secret=...&grant_type=client_credentials&co
 ```
 
 4. La mini app envoie `Authorization: Bearer <session_token>` sur chaque requête et rouvre
-   une session à l'expiration. `GET /api/auth/me` renvoie l'utilisateur courant.
+   une session à l'expiration. `GET /api/v2/auth/me` renvoie l'utilisateur courant.
 
 | Réponse | Cause |
 |---|---|
@@ -109,36 +158,38 @@ client_id=coffee-shop-miniapp&client_secret=...&grant_type=client_credentials&co
 > se branche dans `src/auth/login-code-verifier.ts`.
 > Le `client_secret` est embarqué dans la mini app : il identifie l'application, il ne protège pas les données.
 
-Dans Swagger : appeler `POST /api/auth`, puis bouton **Authorize** et coller le `session_token` (sans `Bearer`).
+Dans Swagger : appeler `POST /api/v2/auth`, puis bouton **Authorize** et coller le `session_token` (sans `Bearer`).
 
 ---
 
 ## 📚 Endpoints
 
-🔓 public · 🔐 `session_token` obligatoire
+🔓 public · 👤 `X-Guest-Id` en V1, `session_token` en V2 · 🔐 `session_token` obligatoire
+
+Remplacer `{v}` par `v1` ou `v2`. Les exemples plus bas utilisent `v1` : ils sont identiques en `v2`.
 
 | Méthode | Route | Accès | Rôle |
 |---|---|---|---|
-| POST | `/api/auth` | 🔓 | Ouvrir une session (code nativeLogin de la mini app) |
-| GET | `/api/auth/me` | 🔐 | Utilisateur courant |
-| GET | `/api/categories` | 🔓 | Types de cafés (+ nombre de produits) |
-| GET | `/api/products` | 🔓 | Catalogue : `category`, `search`, `ids`, `sort`, `page`, `limit` |
-| GET | `/api/products/best-sellers` | 🔓 | Meilleures ventes (`limit`, 6 par défaut) |
-| GET | `/api/products/:id` | 🔓 | Détail d'un produit |
-| POST | `/api/orders` | 🔐 | **Valider le panier local** `{ items: [{ productId, quantity }] }` → commande `PENDING` |
-| GET | `/api/orders` | 🔐 | Historique des commandes |
-| GET | `/api/orders/:id` | 🔐 | Détail d'une commande |
-| POST | `/api/orders/:id/pay` | 🔐 | **Paiement simulé** → `PAID` |
-| POST | `/api/orders/:id/cancel` | 🔐 | Annuler une commande non payée |
-| GET | `/api/health` | 🔓 | État de l'API |
+| GET | `/api/{v}/categories` | 🔓 | Types de cafés (+ nombre de produits) |
+| GET | `/api/{v}/products` | 🔓 | Catalogue : `category`, `search`, `ids`, `sort`, `page`, `limit` |
+| GET | `/api/{v}/products/best-sellers` | 🔓 | Meilleures ventes (`limit`, 6 par défaut) |
+| GET | `/api/{v}/products/:id` | 🔓 | Détail d'un produit |
+| POST | `/api/{v}/orders` | 👤 | **Valider le panier local** `{ items: [{ productId, quantity }] }` → commande `PENDING` |
+| GET | `/api/{v}/orders` | 👤 | Historique des commandes |
+| GET | `/api/{v}/orders/:id` | 👤 | Détail d'une commande |
+| POST | `/api/{v}/orders/:id/pay` | 👤 | **Paiement simulé** → `PAID` |
+| POST | `/api/{v}/orders/:id/cancel` | 👤 | Annuler une commande non payée |
+| POST | `/api/v2/auth` | 🔓 | **V2 seulement** : ouvrir une session (code nativeLogin) |
+| GET | `/api/v2/auth/me` | 🔐 | **V2 seulement** : utilisateur courant |
+| GET | `/api/health` | 🔓 | État de l'API (sans version) |
 
 ### Exemples de catalogue
 
 ```
-GET /api/products?category=cafe-touba
-GET /api/products?search=éthiopie&sort=price_asc
-GET /api/products?sort=popular&page=2&limit=6
-GET /api/products?ids=3,7,12&limit=50      # produits likés ou du panier local
+GET /api/v1/products?category=cafe-touba
+GET /api/v1/products?search=éthiopie&sort=price_asc
+GET /api/v1/products?sort=popular&page=2&limit=6
+GET /api/v1/products?ids=3,7,12&limit=50      # produits likés ou du panier local
 ```
 
 `sort` : `newest` (défaut), `price_asc`, `price_desc`, `popular`.
@@ -151,14 +202,14 @@ son stockage local (`wx.setStorageSync`). Ajouter, retirer ou liker ne coûte do
 
 - **Stocker uniquement des identifiants** : `likes = [3, 7]`, `cart = [{ productId: 3, quantity: 2 }]`.
   Pas de prix : ils peuvent changer.
-- **Afficher** la page « Mes likes » ou le panier : un seul appel `GET /api/products?ids=3,7&limit=50`
+- **Afficher** la page « Mes likes » ou le panier : un seul appel `GET /api/v1/products?ids=3,7&limit=50`
   pour obtenir les infos à jour (prix, stock, image). Un produit absent de la réponse n'existe plus :
   le retirer du stockage local.
 
 ### Commande
 
 ```json
-POST /api/orders
+POST /api/v1/orders
 { "items": [{ "productId": 3, "quantity": 2 }, { "productId": 7, "quantity": 1 }] }
 ```
 
@@ -174,7 +225,7 @@ POST /api/orders
 ### 💳 Paiement simulé
 
 ```json
-POST /api/orders/12/pay
+POST /api/v1/orders/12/pay
 { "cardNumber": "4242424242424242", "cardHolder": "AWA DIOP" }
 ```
 
@@ -195,18 +246,19 @@ Toutes les erreurs ont la même forme, à gérer une seule fois côté front :
   "error": "BAD_REQUEST",
   "message": "Les données envoyées sont invalides",
   "details": ["code should not be empty"],
-  "path": "/api/auth",
+  "path": "/api/v2/auth",
   "timestamp": "2026-12-10T10:00:00.000Z"
 }
 ```
 
 | Code | `error` | Cas typiques |
 |---|---|---|
-| 400 | `BAD_REQUEST` | Validation (`details`), panier vide, produit en double |
+| 400 | `BAD_REQUEST` | Validation (`details`), panier vide, produit en double, `X-Guest-Id` absent (V1) |
 | 401 | `UNAUTHORIZED` | Token absent/invalide/expiré, client ou code de connexion refusé |
 | 402 | `PAYMENT_DECLINED` | Paiement refusé |
 | 404 | `NOT_FOUND` | Produit / commande introuvable |
 | 409 | `CONFLICT` | Stock insuffisant, commande déjà payée |
+| 410 | `GONE` | API V1 désactivée |
 
 ---
 
@@ -271,6 +323,7 @@ docker run -p 3000:3000 \
 ```
 
 Le conteneur applique les migrations en attente avant de démarrer.
+Ajouter `-e API_V1_ENABLED=false` pour ne garder que la V2.
 
 ---
 
@@ -278,7 +331,7 @@ Le conteneur applique les migrations en attente avant de démarrer.
 
 ```
 src/
-├── auth/         session mini app (code nativeLogin → JWT), guards
+├── auth/         session mini app (V2), invités (V1), guards
 ├── users/        accès aux utilisateurs
 ├── categories/   types de cafés
 ├── products/     catalogue, recherche, meilleures ventes
