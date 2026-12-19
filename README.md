@@ -9,7 +9,20 @@ Les apprenants réalisent la mini app (front) et consomment cette API REST.
 
 ---
 
-## 🚀 Démarrage rapide
+## 🌍 API en ligne
+
+Pour les apprenants : rien à installer, il suffit de renseigner `BASE_URL` dans la mini app.
+
+| Usage | Adresse |
+|---|---|
+| `BASE_URL` **V1** (sans authentification, pour commencer) | `https://coffee-shop-api-ic50.onrender.com/api/v1` |
+| `BASE_URL` **V2** (avec authentification) | `https://coffee-shop-api-ic50.onrender.com/api/v2` |
+| **Swagger** : documentation interactive | https://coffee-shop-api-ic50.onrender.com/docs |
+| État de l'API | https://coffee-shop-api-ic50.onrender.com/api/health |
+
+---
+
+## 🚀 Démarrage rapide (en local)
 
 Prérequis : Node.js 22+ (24 recommandé), Docker.
 
@@ -118,7 +131,7 @@ Mini app ── Authorization: Bearer <session_token> ──▶ toutes les route
 1. Côté mini app, renseigner `utils/config.js` :
 
 ```js
-BASE_URL: 'http://<hôte>:3000/api/v2',
+BASE_URL: 'https://coffee-shop-api-ic50.onrender.com/api/v2',
 AUTH_URL: '/auth',
 CLIENT_ID: 'coffee-shop-miniapp',      // = MINIAPP_CLIENT_ID
 CLIENT_SECRET: '<MINIAPP_CLIENT_SECRET>',
@@ -362,15 +375,17 @@ Chaque push sur `main` redéploie l'API et applique les nouvelles migrations.
 
 ### 3. Brancher la mini app
 
-- `BASE_URL` : `https://<service>.onrender.com/api/v1` (puis `/api/v2`).
-- Déclarer `https://<service>.onrender.com` dans les domaines **request** de la console TCMPP.
+- `BASE_URL` : `https://coffee-shop-api-ic50.onrender.com/api/v1` (puis `/api/v2`).
+- Déclarer `https://coffee-shop-api-ic50.onrender.com` dans les domaines **request** de la console TCMPP.
 - Pour la V2, donner aux apprenants `MINIAPP_CLIENT_SECRET` (Render > **Environment**).
 
 ### Limites des offres gratuites
 
-- **Mise en veille** : après 15 minutes sans requête, Render arrête l'API. La requête suivante
-  attend une minute ou plus. Ouvrir `/api/health` quelques minutes avant chaque séance.
-- **Quotas** : 750 heures par mois chez Render ; 1 Go et 100 heures de calcul (CU-h) par mois et par projet chez Neon.
+- **Mise en veille** : Render arrête l'API après 15 minutes sans requête. **UptimeRobot** appelle
+  `/api/health` régulièrement pour la garder active. Cette route n'interroge pas la base :
+  ne pas surveiller une route du catalogue, qui empêcherait Neon de se mettre en veille.
+- **Quotas** : 750 heures par mois chez Render, partagées entre tous les services gratuits du compte
+  (une API active en continu en utilise jusqu'à 744) ; 1 Go et 100 heures de calcul (CU-h) par mois et par projet chez Neon.
 - **Stock** : relancer `npm run db:setup:remote` remet le stock et les ventes de démo à leurs valeurs initiales.
 
 ---
