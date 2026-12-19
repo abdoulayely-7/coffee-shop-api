@@ -16,12 +16,12 @@ export class ErrorResponseDto {
 
   @ApiPropertyOptional({
     type: [String],
-    example: ['email must be an email'],
+    example: ['Le panier est vide'],
     description: 'Détail des erreurs de validation',
   })
   details?: string[];
 
-  @ApiProperty({ example: '/api/v2/orders' })
+  @ApiProperty({ example: '/api/{version}/orders' })
   path: string;
 
   @ApiProperty({ example: '2026-12-10T10:00:00.000Z' })

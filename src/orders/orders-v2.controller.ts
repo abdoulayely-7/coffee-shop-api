@@ -9,7 +9,7 @@ import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
 import { OrdersController } from './orders.controller.js';
 
 /** V2, avec authentification : les commandes appartiennent au compte du session_token. */
-@ApiTags('Commandes V2 (avec auth)')
+@ApiTags('Commandes')
 @ApiBearerAuth()
 @ApiUnauthorizedResponse({ type: ErrorResponseDto })
 @UseGuards(JwtAuthGuard)

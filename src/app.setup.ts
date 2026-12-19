@@ -5,9 +5,7 @@ import {
   VersioningType,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { MSISDN_HEADER } from './auth/guards/msisdn.guard.js';
 import type { ErrorResponseDto } from './common/dto/error-response.dto.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 
@@ -41,46 +39,6 @@ export function configureApp(app: INestApplication): void {
   );
   app.useGlobalFilters(new HttpExceptionFilter());
   app.enableShutdownHooks();
-}
-
-export function setupSwagger(app: INestApplication): void {
-  const document = SwaggerModule.createDocument(
-    app,
-    new DocumentBuilder()
-      .setTitle('Coffee Shop API')
-      .setDescription(
-        [
-          'API de vente en ligne de cafés (projet fil rouge mini app Tencent Cloud).',
-          '**V1, pour commencer (sans authentification ni miniSDK)** : cliquez sur « Authorize » et ' +
-            'renseignez votre numéro de téléphone dans `X-Msisdn`. Il suffit pour les commandes `/api/v1/orders`.',
-          '**V2 (authentification avec miniSDK)** : envoyez le code de `miniSDK.login()` à `POST /api/v2/auth`, ' +
-            'puis collez le `session_token` reçu dans « Authorize » (bearer).',
-          '**Commander** : simulez le paiement dans la mini app, générez un `transactionId` unique, ' +
-            'puis appelez `POST /orders`. Le catalogue est public et identique dans les deux versions.',
-        ].join('\n\n'),
-      )
-      .setVersion('2.0.0')
-      .addBearerAuth({
-        type: 'http',
-        scheme: 'bearer',
-        description: 'V2 : session_token reçu de POST /api/v2/auth',
-      })
-      .addApiKey(
-        {
-          type: 'apiKey',
-          in: 'header',
-          name: MSISDN_HEADER,
-          description:
-            'V1 : numéro de téléphone, 9 à 15 chiffres (ex. 770000001). Un numéro différent par apprenant.',
-        },
-        MSISDN_HEADER,
-      )
-      .build(),
-  );
-  SwaggerModule.setup('docs', app, document, {
-    jsonDocumentUrl: 'docs/json',
-    swaggerOptions: { persistAuthorization: true },
-  });
 }
 
 /** V1 coupée après la formation (API_V1_ENABLED=false) : 410 au format d'erreur commun. */

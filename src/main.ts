@@ -1,7 +1,8 @@
 import { NestFactory } from '@nestjs/core';
 import { Logger } from '@nestjs/common';
 import { AppModule } from './app.module.js';
-import { configureApp, setupSwagger } from './app.setup.js';
+import { configureApp } from './app.setup.js';
+import { setupSwagger } from './swagger.setup.js';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);

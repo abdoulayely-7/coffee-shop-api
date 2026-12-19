@@ -5,7 +5,7 @@ import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
 import { OrdersController } from './orders.controller.js';
 
 /** V1, sans authentification : les commandes appartiennent au numéro de téléphone envoyé (X-Msisdn). */
-@ApiTags('Commandes V1 (sans auth)')
+@ApiTags('Commandes')
 @ApiSecurity(MSISDN_HEADER)
 @ApiBadRequestResponse({
   type: ErrorResponseDto,

@@ -1,0 +1,110 @@
+import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  DocumentBuilder,
+  type OpenAPIObject,
+  SwaggerModule,
+} from '@nestjs/swagger';
+import type { Request, Response } from 'express';
+import { AppModule } from './app.module.js';
+import { MSISDN_HEADER } from './auth/guards/msisdn.guard.js';
+import { CategoriesModule } from './categories/categories.module.js';
+import { OrdersModule } from './orders/orders.module.js';
+import { ProductsModule } from './products/products.module.js';
+
+type ApiVersion = 'v1' | 'v2';
+
+const ORDERING_HELP =
+  '**Commander** : simulez le paiement dans la mini app, générez un `transactionId` unique, ' +
+  'puis appelez `POST /orders`.';
+
+/** Une page Swagger par version : /docs/v1 et /docs/v2. /docs ouvre la version de départ. */
+export function setupSwagger(app: INestApplication): void {
+  const v1Enabled = app
+    .get(ConfigService)
+    .getOrThrow<boolean>('API_V1_ENABLED');
+
+  if (v1Enabled) {
+    publish(app, 'v1', createV1Document(app));
+  }
+  publish(app, 'v2', createV2Document(app));
+
+  const home = v1Enabled ? '/docs/v1' : '/docs/v2';
+  app
+    .getHttpAdapter()
+    .get('/docs', (_request: Request, response: Response) =>
+      response.redirect(home),
+    );
+}
+
+function createV1Document(app: INestApplication): OpenAPIObject {
+  const config = new DocumentBuilder()
+    .setTitle('Coffee Shop API V1')
+    .setDescription(
+      [
+        'Vente en ligne de cafés. Le catalogue est public.',
+        `**Commandes** : cliquez sur « Authorize » et saisissez votre numéro de téléphone (\`${MSISDN_HEADER}\`).`,
+        ORDERING_HELP,
+      ].join('\n\n'),
+    )
+    .setVersion('1')
+    .addApiKey(
+      {
+        type: 'apiKey',
+        in: 'header',
+        name: MSISDN_HEADER,
+        description: 'Votre numéro de téléphone, ex. 770000001',
+      },
+      MSISDN_HEADER,
+    )
+    .build();
+  // Sans AuthModule : l'authentification n'existe qu'en V2.
+  return SwaggerModule.createDocument(app, config, {
+    include: [AppModule, CategoriesModule, ProductsModule, OrdersModule],
+  });
+}
+
+function createV2Document(app: INestApplication): OpenAPIObject {
+  const config = new DocumentBuilder()
+    .setTitle('Coffee Shop API V2')
+    .setDescription(
+      [
+        'Vente en ligne de cafés. Le catalogue est public.',
+        '**Commandes** : envoyez le code de `miniSDK.login()` à `POST /api/v2/auth`, ' +
+          'puis collez le `session_token` reçu dans « Authorize ».',
+        ORDERING_HELP,
+      ].join('\n\n'),
+    )
+    .setVersion('2')
+    .addBearerAuth({
+      type: 'http',
+      scheme: 'bearer',
+      description: 'session_token reçu de POST /api/v2/auth',
+    })
+    .build();
+  return SwaggerModule.createDocument(app, config);
+}
+
+/** Publie le document en retirant les routes de l'autre version. */
+function publish(
+  app: INestApplication,
+  version: ApiVersion,
+  document: OpenAPIObject,
+): void {
+  const otherVersion = version === 'v1' ? '/v2/' : '/v1/';
+  const paths = Object.fromEntries(
+    Object.entries(document.paths).filter(
+      ([path]) => !path.includes(otherVersion),
+    ),
+  );
+  SwaggerModule.setup(
+    `docs/${version}`,
+    app,
+    { ...document, paths },
+    {
+      jsonDocumentUrl: `docs/${version}/json`,
+      customSiteTitle: document.info.title,
+      swaggerOptions: { persistAuthorization: true },
+    },
+  );
+}

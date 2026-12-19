@@ -17,7 +17,8 @@ Pour les apprenants : rien à installer, il suffit de renseigner `BASE_URL` dans
 |---|---|
 | `BASE_URL` **V1** (sans authentification, pour commencer) | `https://coffee-shop-api-ic50.onrender.com/api/v1` |
 | `BASE_URL` **V2** (avec authentification) | `https://coffee-shop-api-ic50.onrender.com/api/v2` |
-| **Swagger** : documentation interactive | https://coffee-shop-api-ic50.onrender.com/docs |
+| **Swagger V1** : documentation interactive | https://coffee-shop-api-ic50.onrender.com/docs/v1 |
+| **Swagger V2** : documentation interactive | https://coffee-shop-api-ic50.onrender.com/docs/v2 |
 | État de l'API | https://coffee-shop-api-ic50.onrender.com/api/health |
 
 ---
@@ -39,8 +40,8 @@ npm run start:dev
 |---|---|
 | http://localhost:3000/api/v1 | API **V1**, sans authentification |
 | http://localhost:3000/api/v2 | API **V2**, avec authentification |
-| http://localhost:3000/docs | **Swagger** : documentation interactive |
-| http://localhost:3000/docs/json | Spécification OpenAPI (JSON) |
+| http://localhost:3000/docs/v1 | **Swagger V1** (JSON : `/docs/v1/json`) |
+| http://localhost:3000/docs/v2 | **Swagger V2** (JSON : `/docs/v2/json`) |
 
 **Utilisateur démo** : MSISDN `770000000` (code simulé `TESTCODE-770000000`)
 
@@ -82,12 +83,11 @@ on commence avec la V1, puis chacun passe à la V2 quand il est prêt.
 
 ### Commencer avec la V1
 
-La V1 n'utilise **pas** `miniSDK` : de simples appels HTTP suffisent.
-L'utilisateur est identifié par son **numéro de téléphone**, écrit dans `utils/config.js`
-et envoyé sur chaque appel à `/orders` :
+Chacun utilise son **numéro de téléphone** : l'écrire dans `utils/config.js`
+et l'envoyer sur chaque appel à `/orders` :
 
 ```js
-// utils/config.js : chaque apprenant met un numéro différent
+// utils/config.js : votre numéro de téléphone
 MSISDN: '770000001',
 
 // Sur chaque appel à /orders
@@ -98,7 +98,7 @@ Format : 9 à 15 chiffres, sans espace ni `+`, sinon **400**.
 
 > Avec le même numéro, deux apprenants voient les mêmes commandes.
 
-Dans Swagger : bouton **Authorize**, puis saisir son numéro dans `X-Msisdn`.
+Dans Swagger V1 (`/docs/v1`) : bouton **Authorize**, puis saisir son numéro.
 
 ### Passer de la V1 à la V2
 
@@ -174,7 +174,7 @@ client_id=coffee-shop-miniapp&client_secret=...&grant_type=client_credentials&co
 > se branche dans `src/auth/login-code-verifier.ts`.
 > Le `client_secret` est embarqué dans la mini app : il identifie l'application, il ne protège pas les données.
 
-Dans Swagger : appeler `POST /api/v2/auth`, puis bouton **Authorize** et coller le `session_token` (sans `Bearer`).
+Dans Swagger V2 (`/docs/v2`) : appeler `POST /api/v2/auth`, puis bouton **Authorize** et coller le `session_token` (sans `Bearer`).
 
 ---
 
@@ -374,7 +374,7 @@ npm run db:setup:remote
    Render lit `render.yaml`.
 2. Coller l'URL Neon quand Render demande `DATABASE_URL`. Les secrets `JWT_SECRET` et
    `MINIAPP_CLIENT_SECRET` sont générés automatiquement.
-3. Vérifier `https://<service>.onrender.com/api/health`, puis `/docs`.
+3. Vérifier `https://<service>.onrender.com/api/health`, puis `/docs/v1` et `/docs/v2`.
 
 Chaque push sur `main` redéploie l'API et applique les nouvelles migrations.
 

@@ -8,6 +8,7 @@ import { useTestEnv } from './test-env.js';
 useTestEnv();
 const { AppModule } = await import('../src/app.module.js');
 const { configureApp } = await import('../src/app.setup.js');
+const { setupSwagger } = await import('../src/swagger.setup.js');
 const { PrismaService } = await import('../src/prisma/prisma.service.js');
 
 describe('Coffee Shop API (e2e)', () => {
@@ -40,6 +41,7 @@ describe('Coffee Shop API (e2e)', () => {
     }).compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
+    setupSwagger(app);
     await app.init();
     prisma = app.get(PrismaService);
   });
@@ -359,6 +361,41 @@ describe('Coffee Shop API (e2e)', () => {
     });
   });
 
+  describe('Swagger', () => {
+    it('sépare la documentation V1 et V2', async () => {
+      const v1 = await api().get('/docs/v1/json').expect(200);
+      const v2 = await api().get('/docs/v2/json').expect(200);
+      const common = [
+        '/api/health',
+        '/api/V/categories',
+        '/api/V/products',
+        '/api/V/products/best-sellers',
+        '/api/V/products/{id}',
+        '/api/V/orders',
+        '/api/V/orders/{id}',
+      ];
+      const paths = (version: string, extra: string[] = []) =>
+        [...common.map((p) => p.replace('V', version)), ...extra].toSorted();
+
+      expect(Object.keys(v1.body.paths).toSorted()).toEqual(paths('v1'));
+      expect(Object.keys(v2.body.paths).toSorted()).toEqual(
+        paths('v2', ['/api/v2/auth', '/api/v2/auth/me']),
+      );
+      expect(Object.keys(v1.body.components.securitySchemes)).toEqual([
+        'X-Msisdn',
+      ]);
+      expect(Object.keys(v2.body.components.securitySchemes)).toEqual([
+        'bearer',
+      ]);
+      expect(v1.text).not.toMatch(/miniSDK|session_token|v2/i);
+      expect(v2.text).not.toMatch(/X-Msisdn|v1/i);
+
+      await api().get('/docs/v1/').expect(200);
+      await api().get('/docs/v2/').expect(200);
+      await api().get('/docs').expect(302).expect('Location', '/docs/v1');
+    });
+  });
+
   describe('API V1 (sans authentification)', () => {
     const AWA = '770000001';
     const MOUSSA = '770000002';
@@ -455,6 +492,7 @@ describe('Coffee Shop API (e2e)', () => {
         key === 'API_V1_ENABLED' ? false : read(key),
       );
       configureApp(v2Only);
+      setupSwagger(v2Only);
       await v2Only.init();
 
       try {
@@ -467,6 +505,8 @@ describe('Coffee Shop API (e2e)', () => {
         });
         await request(server).get('/api/v2/products').expect(200);
         await request(server).get('/api/health').expect(200);
+        await request(server).get('/docs').expect('Location', '/docs/v2');
+        await request(server).get('/docs/v1/json').expect(404);
       } finally {
         await v2Only.close();
       }
