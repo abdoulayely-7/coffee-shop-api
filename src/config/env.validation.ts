@@ -29,8 +29,16 @@ export function validateEnv(
     throw new Error('API_V1_ENABLED doit valoir "true" ou "false"');
   }
 
+  // Render fournit RENDER_EXTERNAL_URL : rien à configurer en ligne.
+  const publicUrl = String(
+    config.PUBLIC_URL ||
+      config.RENDER_EXTERNAL_URL ||
+      `http://localhost:${config.PORT ?? 3000}`,
+  ).replace(/\/+$/, '');
+
   return {
     ...config,
+    PUBLIC_URL: publicUrl,
     JWT_EXPIRES_IN: expiresIn,
     API_V1_ENABLED: apiV1Enabled === 'true',
   };

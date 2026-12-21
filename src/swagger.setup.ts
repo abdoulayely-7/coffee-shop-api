@@ -70,8 +70,8 @@ function createV2Document(app: INestApplication): OpenAPIObject {
     .setDescription(
       [
         'Vente en ligne de cafés. Le catalogue est public.',
-        '**Commandes** : envoyez le code de `miniSDK.login()` à `POST /api/v2/auth`, ' +
-          'puis collez le `session_token` reçu dans « Authorize ».',
+        '**Commandes** : appelez `POST /api/v2/auth/code`, puis `POST /api/v2/auth/session`, ' +
+          'et collez le `accessToken` reçu dans « Authorize ».',
         ORDERING_HELP,
       ].join('\n\n'),
     )
@@ -79,7 +79,7 @@ function createV2Document(app: INestApplication): OpenAPIObject {
     .addBearerAuth({
       type: 'http',
       scheme: 'bearer',
-      description: 'session_token reçu de POST /api/v2/auth',
+      description: 'accessToken reçu de POST /api/v2/auth/session',
     })
     .build();
   return SwaggerModule.createDocument(app, config);

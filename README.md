@@ -78,7 +78,7 @@ on commence avec la V1, puis chacun passe à la V2 quand il est prêt.
 |---|---|---|
 | Adresse | `/api/v1` | `/api/v2` |
 | Catalogue, catégories, meilleures ventes | public | public |
-| Commandes | en-tête `X-Msisdn` (numéro de téléphone) | en-tête `Authorization: Bearer <session_token>` |
+| Commandes | en-tête `X-Msisdn` (numéro de téléphone) | en-tête `Authorization: Bearer <token>` |
 | Réponses | identiques | identiques |
 
 ### Commencer avec la V1
@@ -102,12 +102,19 @@ Dans Swagger V1 (`/docs/v1`) : bouton **Authorize**, puis saisir son numéro.
 
 ### Passer de la V1 à la V2
 
-1. Dans `BASE_URL`, remplacer `/api/v1` par `/api/v2`.
-2. Ajouter `miniSDK` : au lancement, `miniSDK.login()` donne un code à envoyer à `POST /auth` (voir ci-dessous).
-   Garder le `session_token` reçu. En simulation, mettre son propre numéro dans `fixtures` (`app.js`) :
-   `loginCode: 'TESTCODE-770000001'`.
-3. Remplacer l'en-tête `X-Msisdn` par `Authorization: Bearer <session_token>` : le backend connaît alors le numéro.
-4. Gérer le **401** : rouvrir une session, puis relancer la requête.
+Avec le boilerplate de la formation (`tcmpp-boilerplate`), dans `utils/config.js` :
+
+```js
+DEV: true,
+SIMULATE: true,                        // dans l'outil TCMPP, sans téléphone
+APP_ID: 'coffee-shop-miniapp',         // pas de secret à renseigner
+GATEWAY_URL: 'https://coffee-shop-api-ic50.onrender.com/api/v2',
+```
+
+1. Mettre son propre numéro dans `DEV_FALLBACK.MSISDN` (`utils/constants/index.js`).
+2. Garder `await auth()` dans `utils/apis/http.js` : le client ouvre la session, envoie
+   `Authorization: Bearer`, renouvelle le token et rejoue la requête après un **401**.
+3. Retirer l'en-tête `X-Msisdn` : le backend connaît le numéro grâce au token.
 
 Les pages, le `transactionId` et le format des réponses ne changent pas. Les commandes passées en V1 restent en V1 :
 elles n'apparaissent pas dans le compte V2, même avec le même numéro.
@@ -125,62 +132,50 @@ auprès du backend, à partir de l'identité Max it. L'utilisateur est identifi�
 **MSISDN** (son numéro de téléphone) et son compte est créé à sa première connexion.
 
 ```
-Mini app ── miniSDK.login() (nativeLogin) ──▶ code à usage unique
-Mini app ── POST /api/v2/auth { client_id, client_secret, grant_type, code } ──▶ Backend
-Backend  ── vérifie le client, puis le code → MSISDN ──▶ { session_token, expires_in }
-Mini app ── Authorization: Bearer <session_token> ──▶ toutes les routes 🔐
+miniSDK.session() ── POST /api/v2/auth/code    { msisdn, appId } ──▶ { data: { code } }
+miniSDK.session() ── POST /api/v2/auth/session { code, appId }   ──▶ { data: { accessToken, expiresIn, baseUrl } }
+Mini app          ── Authorization: Bearer <accessToken> ──▶ toutes les routes 🔐
 ```
 
-1. Côté mini app, renseigner `utils/config.js` :
+Le SDK enchaîne ces deux appels tout seul. `GET /api/v2/auth/me` renvoie l'utilisateur courant.
 
-```js
-BASE_URL: 'https://coffee-shop-api-ic50.onrender.com/api/v2',
-AUTH_URL: '/auth',
-CLIENT_ID: 'coffee-shop-miniapp',      // = MINIAPP_CLIENT_ID
-CLIENT_SECRET: '<MINIAPP_CLIENT_SECRET>',
-GRANT_TYPE: 'client_credentials',
-```
+**Pourquoi pas de secret ?** Tout ce qui est dans une mini app peut être lu : un secret embarqué n'en est plus un.
+`appId` indique seulement quelle application appelle ; l'utilisateur est identifié par le code.
 
-2. `utils/apis/auth.js` envoie le code en `application/x-www-form-urlencoded` (le JSON est aussi accepté) :
+<details>
+<summary>Ancienne méthode : <code>POST /api/v2/auth</code> avec <code>client_secret</code></summary>
+
+Pour une mini app sans ce boilerplate (formulaire `application/x-www-form-urlencoded` ou JSON) :
 
 ```
 POST /api/v2/auth
 client_id=coffee-shop-miniapp&client_secret=...&grant_type=client_credentials&code=TESTCODE-770000000
 ```
 
-3. Réponse (noms en snake_case, contrat attendu par la mini app) :
+Réponse : `{ "session_token", "token_type", "expires_in", "user" }`. Le `session_token` s'utilise comme l'`accessToken`.
 
-```json
-{
-  "session_token": "eyJhbGciOi...",
-  "token_type": "Bearer",
-  "expires_in": 604800,
-  "user": { "id": 1, "msisdn": "770000000" }
-}
-```
-
-4. La mini app envoie `Authorization: Bearer <session_token>` sur chaque requête et rouvre
-   une session à l'expiration. `GET /api/v2/auth/me` renvoie l'utilisateur courant.
+</details>
 
 | Réponse | Cause |
 |---|---|
-| **400** | Champ manquant, ou `grant_type` différent de `client_credentials` |
+| **400** | Champ manquant, `msisdn` mal formé, ou `grant_type` différent de `client_credentials` |
+| **401** `Application inconnue` | `appId` incorrect |
 | **401** `Client non autorisé` | `client_id` / `client_secret` incorrects |
 | **401** `Code de connexion invalide ou expiré` | Code refusé |
 
 > ⚠️ **Mode formation** : le backend accepte les codes du SDK en mode simulation
-> (`TESTCODE-<msisdn>`), sans les vérifier auprès de TCMPP. N'importe qui peut donc
-> fabriquer un code : ne pas utiliser tel quel en production. La vérification réelle
+> (`TESTCODE-<msisdn>`) et en délivre pour n'importe quel numéro, sans vérifier auprès de TCMPP.
+> N'importe qui peut donc se connecter avec le numéro d'un autre : ne pas utiliser tel quel en production. La vérification réelle
 > se branche dans `src/auth/login-code-verifier.ts`.
-> Le `client_secret` est embarqué dans la mini app : il identifie l'application, il ne protège pas les données.
+> Sur un vrai téléphone avec `DEV: false`, le code vient de l'hôte et sera refusé tant que cette vérification n'existe pas.
 
-Dans Swagger V2 (`/docs/v2`) : appeler `POST /api/v2/auth`, puis bouton **Authorize** et coller le `session_token` (sans `Bearer`).
+Dans Swagger V2 (`/docs/v2`) : appeler `/auth/code`, puis `/auth/session`, et coller l'`accessToken` dans **Authorize** (sans `Bearer`).
 
 ---
 
 ## 📚 Endpoints
 
-🔓 public · 👤 `X-Msisdn` en V1, `session_token` en V2 · 🔐 `session_token` obligatoire
+🔓 public · 👤 `X-Msisdn` en V1, token en V2 · 🔐 token obligatoire
 
 Remplacer `{v}` par `v1` ou `v2`. Les exemples plus bas utilisent `v1` : ils sont identiques en `v2`.
 
@@ -193,7 +188,9 @@ Remplacer `{v}` par `v1` ou `v2`. Les exemples plus bas utilisent `v1` : ils son
 | POST | `/api/{v}/orders` | 👤 | **Créer la commande payée** `{ transactionId, items: [{ productId, quantity }] }` → `PAID` |
 | GET | `/api/{v}/orders` | 👤 | Historique des commandes |
 | GET | `/api/{v}/orders/:id` | 👤 | Détail d'une commande |
-| POST | `/api/v2/auth` | 🔓 | **V2 seulement** : ouvrir une session (code de `miniSDK.login()`) |
+| POST | `/api/v2/auth/code` | 🔓 | **V2 seulement** : code de connexion (appelé par le SDK) |
+| POST | `/api/v2/auth/session` | 🔓 | **V2 seulement** : échanger le code contre un token (appelé par le SDK) |
+| POST | `/api/v2/auth` | 🔓 | **V2 seulement** : ancienne méthode, avec `client_secret` |
 | GET | `/api/v2/auth/me` | 🔐 | **V2 seulement** : utilisateur courant |
 | GET | `/api/health` | 🔓 | État de l'API (sans version) |
 
@@ -383,7 +380,7 @@ Chaque push sur `main` redéploie l'API et applique les nouvelles migrations.
 - `BASE_URL` : `https://coffee-shop-api-ic50.onrender.com/api/v1` (puis `/api/v2`).
 - Déclarer `https://coffee-shop-api-ic50.onrender.com` dans les domaines **request** de la console TCMPP.
 - V1 : donner un numéro de test différent à chaque apprenant.
-- V2 : donner aux apprenants `MINIAPP_CLIENT_SECRET` (Render > **Environment**).
+- V2 : donner aux apprenants `APP_ID` et `GATEWAY_URL` (voir plus haut). Aucun secret à distribuer.
 
 ### Limites des offres gratuites
 

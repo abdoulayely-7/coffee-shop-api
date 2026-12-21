@@ -10,6 +10,7 @@ const CONFIG: Record<string, unknown> = {
   MINIAPP_CLIENT_ID: 'coffee-shop-miniapp',
   MINIAPP_CLIENT_SECRET: 'miniapp-secret',
   JWT_EXPIRES_IN: 604800,
+  PUBLIC_URL: 'https://api.test',
 };
 
 const request = (
@@ -81,6 +82,32 @@ describe('AuthService', () => {
       expect(users.findOrCreateByMsisdn).not.toHaveBeenCalled();
     },
   );
+
+  it('échange le code du broker contre un token pour le même numéro', async () => {
+    const appId = 'coffee-shop-miniapp';
+    const { data } = service.createBrokerCode({ msisdn: '770000001', appId });
+    const session = await service.createBrokerSession({ ...data, appId });
+
+    expect(session).toEqual({
+      data: {
+        accessToken: 'signed-token',
+        expiresIn: 604800,
+        baseUrl: 'https://api.test/api/v2',
+      },
+    });
+    expect(users.findOrCreateByMsisdn).toHaveBeenCalledWith('770000001');
+  });
+
+  it('renvoie 401 au broker pour un appId inconnu', async () => {
+    const appId = 'autre-app';
+    expect(() =>
+      service.createBrokerCode({ msisdn: '770000001', appId }),
+    ).toThrow(UnauthorizedException);
+    await expect(
+      service.createBrokerSession({ code: 'TESTCODE-770000001', appId }),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(users.findOrCreateByMsisdn).not.toHaveBeenCalled();
+  });
 
   it("renvoie 401 sur /me si l'utilisateur n'existe plus", async () => {
     users.findById.mockResolvedValue(null);

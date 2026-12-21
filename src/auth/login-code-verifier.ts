@@ -11,6 +11,11 @@ export abstract class LoginCodeVerifier {
   abstract verify(code: string): Promise<string | null>;
 }
 
+/** Code de formation pour un numéro, accepté par SimulatedLoginCodeVerifier. */
+export function simulatedLoginCode(msisdn: string): string {
+  return `TESTCODE-${msisdn}`;
+}
+
 /** Format produit par le SDK en mode simulation : TESTCODE-<msisdn>. */
 const SIMULATED_CODE = /^TESTCODE-(\d{9,15})$/;
 

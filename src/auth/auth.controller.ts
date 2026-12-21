@@ -20,6 +20,12 @@ import { ErrorResponseDto } from '../common/dto/error-response.dto.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { AuthService } from './auth.service.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
+import {
+  BrokerCodeRequestDto,
+  BrokerCodeResponseDto,
+  BrokerSessionRequestDto,
+  BrokerSessionResponseDto,
+} from './dto/broker.dto.js';
 import { SessionRequestDto } from './dto/session-request.dto.js';
 import { SessionResponseDto } from './dto/session-response.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
@@ -50,6 +56,41 @@ export class AuthController {
   })
   createSession(@Body() dto: SessionRequestDto): Promise<SessionResponseDto> {
     return this.auth.createSession(dto);
+  }
+
+  @Post('code')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'SDK, étape 1 : obtenir un code de connexion (formation)',
+    description:
+      'Appelée automatiquement par miniSDK.session() quand DEV: true.',
+  })
+  @ApiOkResponse({ type: BrokerCodeResponseDto })
+  @ApiBadRequestResponse({ type: ErrorResponseDto })
+  @ApiUnauthorizedResponse({
+    type: ErrorResponseDto,
+    description: 'appId inconnu',
+  })
+  createBrokerCode(@Body() dto: BrokerCodeRequestDto): BrokerCodeResponseDto {
+    return this.auth.createBrokerCode(dto);
+  }
+
+  @Post('session')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'SDK, étape 2 : échanger le code contre un token',
+    description: 'Appelée automatiquement par miniSDK.session().',
+  })
+  @ApiOkResponse({ type: BrokerSessionResponseDto })
+  @ApiBadRequestResponse({ type: ErrorResponseDto })
+  @ApiUnauthorizedResponse({
+    type: ErrorResponseDto,
+    description: 'appId inconnu ou code invalide',
+  })
+  createBrokerSession(
+    @Body() dto: BrokerSessionRequestDto,
+  ): Promise<BrokerSessionResponseDto> {
+    return this.auth.createBrokerSession(dto);
   }
 
   @Get('me')

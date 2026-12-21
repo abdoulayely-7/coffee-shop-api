@@ -10,6 +10,7 @@ export function useTestEnv(): void {
   process.env.JWT_SECRET = 'e2e-test-secret';
   process.env.JWT_EXPIRES_IN = '3600';
   process.env.API_V1_ENABLED = 'true';
+  process.env.PUBLIC_URL = 'https://api.test/';
   process.env.MINIAPP_CLIENT_ID = 'e2e-miniapp';
   process.env.MINIAPP_CLIENT_SECRET = 'e2e-miniapp-secret';
 }

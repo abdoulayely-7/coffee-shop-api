@@ -361,6 +361,51 @@ describe('Coffee Shop API (e2e)', () => {
     });
   });
 
+  describe('Broker attendu par miniSDK.session()', () => {
+    const appId = 'e2e-miniapp';
+    const post = (route: string, body: object) =>
+      api().post(`/api/v2/auth/${route}`).send(body);
+
+    it('code → session → commandes du même numéro', async () => {
+      const code = await post('code', { msisdn: '770000001', appId }).expect(
+        200,
+      );
+      const session = await post('session', {
+        code: code.body.data.code,
+        appId,
+      }).expect(200);
+      expect(session.body).toEqual({
+        data: {
+          accessToken: expect.any(String),
+          expiresIn: 3600,
+          baseUrl: 'https://api.test/api/v2',
+        },
+      });
+
+      const me = await api()
+        .get('/api/v2/auth/me')
+        .set('Authorization', `Bearer ${session.body.data.accessToken}`)
+        .expect(200);
+      expect(me.body.msisdn).toBe('770000001');
+    });
+
+    it('refuse appId inconnu, code invalide (401) et numéro mal formé (400)', async () => {
+      await post('code', { msisdn: '770000001', appId: 'autre' }).expect(401);
+      await post('session', { code: 'x', appId }).expect(401);
+      await post('session', {
+        code: 'TESTCODE-770000001',
+        appId: 'autre',
+      }).expect(401);
+      await post('code', { msisdn: '77', appId }).expect(400);
+      expect(await prisma.user.count()).toBe(0);
+    });
+
+    it("n'existe pas en V1", async () => {
+      await api().post('/api/v1/auth/code').send({}).expect(404);
+      await api().post('/api/v1/auth/session').send({}).expect(404);
+    });
+  });
+
   describe('Swagger', () => {
     it('sépare la documentation V1 et V2', async () => {
       const v1 = await api().get('/docs/v1/json').expect(200);
@@ -379,7 +424,12 @@ describe('Coffee Shop API (e2e)', () => {
 
       expect(Object.keys(v1.body.paths).toSorted()).toEqual(paths('v1'));
       expect(Object.keys(v2.body.paths).toSorted()).toEqual(
-        paths('v2', ['/api/v2/auth', '/api/v2/auth/me']),
+        paths('v2', [
+          '/api/v2/auth',
+          '/api/v2/auth/code',
+          '/api/v2/auth/me',
+          '/api/v2/auth/session',
+        ]),
       );
       expect(Object.keys(v1.body.components.securitySchemes)).toEqual([
         'X-Msisdn',
