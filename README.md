@@ -11,12 +11,12 @@ Les apprenants réalisent la mini app (front) et consomment cette API REST.
 
 ## 🌍 API en ligne
 
-Pour les apprenants : rien à installer, il suffit de renseigner `BASE_URL` dans la mini app.
+Pour les apprenants : rien à installer, il suffit de renseigner l'adresse de l'API dans la mini app.
 
 | Usage | Adresse |
 |---|---|
 | `BASE_URL` **V1** (sans authentification, pour commencer) | `https://coffee-shop-api-ic50.onrender.com/api/v1` |
-| `BASE_URL` **V2** (avec authentification) | `https://coffee-shop-api-ic50.onrender.com/api/v2` |
+| `GATEWAY_URL` **V2** (avec authentification) | `https://coffee-shop-api-ic50.onrender.com/api/v2` |
 | **Swagger V1** : documentation interactive | https://coffee-shop-api-ic50.onrender.com/docs/v1 |
 | **Swagger V2** : documentation interactive | https://coffee-shop-api-ic50.onrender.com/docs/v2 |
 | État de l'API | https://coffee-shop-api-ic50.onrender.com/api/health |
@@ -110,8 +110,10 @@ SIMULATE: true,                        // dans l'outil TCMPP, sans téléphone
 APP_ID: 'coffee-shop-miniapp',         // pas de secret à renseigner
 GATEWAY_URL: 'https://coffee-shop-api-ic50.onrender.com/api/v2',
 MERCHANT_CODE: '123456',               // code de test : le SDK exige un code numérique
-BASE_URL: 'https://coffee-shop-api-ic50.onrender.com/api/v2',
 ```
+
+`BASE_URL` n'a pas besoin d'être modifiée : la session renvoie elle-même l'adresse de l'API (`baseUrl`),
+et le client l'applique avant le premier appel.
 
 1. Mettre son propre numéro dans `DEV_FALLBACK.MSISDN` (`utils/constants/index.js`).
 2. Garder `await auth()` dans `utils/apis/http.js` : le client ouvre la session, envoie
@@ -392,7 +394,7 @@ Chaque push sur `main` redéploie l'API et applique les nouvelles migrations.
 
 ### 3. Brancher la mini app
 
-- `BASE_URL` : `https://coffee-shop-api-ic50.onrender.com/api/v1` (puis `/api/v2`).
+- V1 : `BASE_URL` = `https://coffee-shop-api-ic50.onrender.com/api/v1`.
 - Déclarer `https://coffee-shop-api-ic50.onrender.com` dans les domaines **request** de la console TCMPP.
 - V1 : donner un numéro de test différent à chaque apprenant.
 - V2 : donner aux apprenants `APP_ID` et `GATEWAY_URL` (voir plus haut). Aucun secret à distribuer.
