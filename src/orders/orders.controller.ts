@@ -25,11 +25,18 @@ export abstract class OrdersController {
   @ApiOperation({
     summary: 'Créer la commande payée à partir du panier local',
     description:
-      'À appeler après le paiement simulé, avec un transactionId unique généré par la mini app. Les prix et le total sont ' +
-      'recalculés par le backend. En cas de coupure réseau, renvoyer la même requête (même transactionId) : ' +
-      'la commande existante est retournée, sans doublon. Vider le panier local après un 201.',
+      'À appeler après le paiement, avec son transactionId. Les prix et le total sont recalculés par le backend. ' +
+      'Renvoyer la même requête (même client, même transactionId, même panier) répond 201 avec la même commande, ' +
+      "sans doublon : c'est ainsi qu'on récupère une commande après une coupure réseau. Le même transactionId " +
+      'avec un autre panier, ou par un autre client, répond 409. Vider le panier local après le 201.\n\n' +
+      "**Dans Swagger** : remplacez le transactionId de l'exemple par le vôtre (ex. `TEST-awa-001`). " +
+      "L'exemple est le même pour tout le monde : une fois utilisé, il répond 409 aux autres.",
   })
-  @ApiCreatedResponse({ type: OrderResponseDto })
+  @ApiCreatedResponse({
+    type: OrderResponseDto,
+    description:
+      'Commande créée, ou commande existante si la même requête est renvoyée',
+  })
   @ApiBadRequestResponse({
     type: ErrorResponseDto,
     description:

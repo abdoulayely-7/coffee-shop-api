@@ -31,9 +31,10 @@ export class CreateOrderItemDto {
  */
 export class CreateOrderDto {
   @ApiProperty({
-    example: 'TXN-1797670026733-k3f9x2ab',
+    example: 'TEST-prenom-001',
     description:
-      'Identifiant unique du paiement simulé, généré par la mini app : un nouveau par commande',
+      'Identifiant du paiement, un nouveau par commande. Dans Swagger, mettez une valeur à vous : ' +
+      "l'exemple est le même pour tout le monde.",
     maxLength: 64,
   })
   @IsString()

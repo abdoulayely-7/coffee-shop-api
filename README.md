@@ -109,6 +109,8 @@ DEV: true,
 SIMULATE: true,                        // dans l'outil TCMPP, sans téléphone
 APP_ID: 'coffee-shop-miniapp',         // pas de secret à renseigner
 GATEWAY_URL: 'https://coffee-shop-api-ic50.onrender.com/api/v2',
+MERCHANT_CODE: '123456',               // code de test : le SDK exige un code numérique
+BASE_URL: 'https://coffee-shop-api-ic50.onrender.com/api/v2',
 ```
 
 1. Mettre son propre numéro dans `DEV_FALLBACK.MSISDN` (`utils/constants/index.js`).
@@ -116,7 +118,8 @@ GATEWAY_URL: 'https://coffee-shop-api-ic50.onrender.com/api/v2',
    `Authorization: Bearer`, renouvelle le token et rejoue la requête après un **401**.
 3. Retirer l'en-tête `X-Msisdn` : le backend connaît le numéro grâce au token.
 
-Les pages, le `transactionId` et le format des réponses ne changent pas. Les commandes passées en V1 restent en V1 :
+Les pages et le format des réponses ne changent pas. Le `transactionId` vient maintenant du paiement
+(`miniSDK.pay`, voir [Paiement et commande](#-paiement-et-commande)). Les commandes passées en V1 restent en V1 :
 elles n'apparaissent pas dans le compte V2, même avec le même numéro.
 
 > ⚠️ `X-Msisdn` n'est **pas** une authentification : qui connaît un numéro voit ses commandes V1.
@@ -219,21 +222,29 @@ son stockage local (`wx.setStorageSync`). Ajouter, retirer ou liker ne coûte do
 
 ### 💳 Paiement et commande
 
-La mini app simule **d'abord** le paiement (écran de confirmation), ce qui donne un `transactionId`,
-puis elle crée la commande avec. C'est pareil en V1 et en V2 :
+La mini app paie **d'abord**, ce qui donne un `transactionId`, puis elle crée la commande avec :
 
-```js
-// Un nouvel identifiant par commande
-const transactionId = `TXN-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-```
+| | D'où vient le `transactionId` |
+|---|---|
+| **V1** | La mini app le génère elle-même, un nouveau par commande : `` `TXN-${Date.now()}-${Math.random().toString(36).slice(2, 10)}` `` |
+| **V2** (boilerplate) | Le txnid renvoyé par `miniSDK.pay(...)` : `MP-DEV-<horodatage>` avec `SIMULATE: true` |
 
 ```json
-POST /api/v1/orders
+POST /api/v2/orders
 {
-  "transactionId": "TXN-1797670026733-k3f9x2ab",
+  "transactionId": "MP-DEV-1797886073636",
   "items": [{ "productId": 3, "quantity": 2 }, { "productId": 7, "quantity": 1 }]
 }
 ```
+
+Ce que répond le backend selon ce qui est envoyé :
+
+| Envoi | Réponse |
+|---|---|
+| Nouveau `transactionId` | **201** : la commande payée |
+| Même `transactionId`, même client, même panier (renvoi après une coupure) | **201** : la **même** commande, sans doublon |
+| Même `transactionId`, autre panier | **409** `Ce transactionId est déjà utilisé pour une autre commande` |
+| Même `transactionId`, autre client | **409**, même message |
 
 - **Avant de payer**, recharger le panier avec `GET /api/v1/products?ids=3,7&limit=50` pour vérifier le stock
   et calculer le montant : une fois le paiement fait, un **409** laisse un paiement sans commande.
@@ -243,9 +254,13 @@ POST /api/v1/orders
   et compte les ventes (`salesCount`).
 - **Tout ou rien** : si un produit manque de stock (**409**) ou n'existe plus (**404**), rien n'est modifié.
   Le message indique le produit en cause.
-- **409** aussi si le `transactionId` a déjà servi pour une autre commande.
 - **400** : `transactionId` absent ou mal formé (1 à 64 caractères : lettres, chiffres, `.`, `_`, `-`), panier vide,
   quantité hors de 1 à 99, produit en double, ou champ inconnu (ex. `price`).
+
+> 🧪 **Tester dans Swagger** : remplacer le `transactionId` de l'exemple par une valeur à soi
+> (ex. `TEST-awa-001`, puis `TEST-awa-002`…). L'exemple est le **même pour tout le monde** :
+> le premier qui l'envoie en devient propriétaire, et les autres reçoivent un **409**.
+> Désactiver aussi la traduction automatique du navigateur sur Swagger : elle modifie le texte affiché.
 
 > ⚠️ **Mode formation** : le paiement est simulé par la mini app et le backend ne vérifie
 > ni la transaction ni le montant payé. En production, il faudrait les contrôler auprès du prestataire de paiement.
@@ -272,7 +287,7 @@ Toutes les erreurs ont la même forme, à gérer une seule fois côté front :
 | 400 | `BAD_REQUEST` | Validation (`details`), panier vide, produit en double, `transactionId` ou `X-Msisdn` (V1) absent |
 | 401 | `UNAUTHORIZED` | Token absent/invalide/expiré, client ou code de connexion refusé |
 | 404 | `NOT_FOUND` | Produit / commande introuvable |
-| 409 | `CONFLICT` | Stock insuffisant, `transactionId` déjà utilisé |
+| 409 | `CONFLICT` | Stock insuffisant, `transactionId` déjà utilisé pour un autre panier ou un autre client |
 | 410 | `GONE` | API V1 désactivée |
 
 ---

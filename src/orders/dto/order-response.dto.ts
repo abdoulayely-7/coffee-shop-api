@@ -35,7 +35,7 @@ export class OrderResponseDto {
   total: number;
 
   @ApiProperty({
-    example: 'TXN-1797670026733-k3f9x2ab',
+    example: 'MP-DEV-1797886073636',
     nullable: true,
     type: String,
   })

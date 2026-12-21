@@ -15,8 +15,10 @@ import { ProductsModule } from './products/products.module.js';
 type ApiVersion = 'v1' | 'v2';
 
 const ORDERING_HELP =
-  '**Commander** : simulez le paiement dans la mini app, générez un `transactionId` unique, ' +
-  'puis appelez `POST /orders`.';
+  '**Commander** : payez dans la mini app (paiement simulé), puis appelez `POST /orders` avec le ' +
+  '`transactionId` du paiement. Renvoyer la même requête redonne la même commande, sans doublon.\n\n' +
+  "**Pour essayer ici** : inventez un `transactionId` à vous (ex. `TEST-awa-001`). Celui de l'exemple " +
+  'est le même pour tout le monde : une fois utilisé, il répond 409.';
 
 /** Une page Swagger par version : /docs/v1 et /docs/v2. /docs ouvre la version de départ. */
 export function setupSwagger(app: INestApplication): void {
@@ -71,7 +73,10 @@ function createV2Document(app: INestApplication): OpenAPIObject {
       [
         'Vente en ligne de cafés. Le catalogue est public.',
         '**Commandes** : appelez `POST /api/v2/auth/code`, puis `POST /api/v2/auth/session`, ' +
-          'et collez le `accessToken` reçu dans « Authorize ».',
+          'et collez le `accessToken` reçu dans « Authorize » (sans `Bearer`).',
+        'Avec le boilerplate, `miniSDK.session()` fait ces deux appels tout seul : ' +
+          "`APP_ID: 'coffee-shop-miniapp'`, `GATEWAY_URL` = l'adresse de la V2. Aucun secret à renseigner. " +
+          'Le `transactionId` de la commande est le txnid renvoyé par `miniSDK.pay` (`MP-DEV-…` en simulation).',
         ORDERING_HELP,
       ].join('\n\n'),
     )
